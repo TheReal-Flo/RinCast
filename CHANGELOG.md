@@ -6,6 +6,8 @@ Notable changes to RinCast. Versions follow [Semantic Versioning](https://semver
 
 ### Fixed
 
+- PICO users can now turn off **Fixed play space** under General > Tracking to let SteamVR
+  follow Home recentering in lying-down mode. The setting remains on by default.
 - Passthrough hand/arm masks reserve only the required mesh capacity and update just vertices
   when topology is unchanged. Startup failures now show the failing OpenXR call in Environment
   settings and log its result, rather than silently falling back to virtual hands.

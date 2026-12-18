@@ -915,8 +915,7 @@ bool PageGeneral(Ui& ui, const Rect& body) {
     }
     Section(ui, l, Tr("general.screenshots"));
     changed |= CheckRow(ui, l, "autosend", Tr("general.autoSaveToPc"), s.autoSendScreenshots, Tr("general.autoSaveToPcHint"));
-    // SteamVR's play space; on the VR quality page there's no room. (PICO always uses the
-    // stage, where its trackers are.)
+    // SteamVR's play space is here because the VR quality page has no room.
     if (!app.Device().PreferStageSpace()) {
         Section(ui, l, Tr("vr.tracking"));
         changed |= CheckRow(ui, l, "fixed-space", Tr("vr.fixedSpace"), s.fixedPlaySpace, Tr("vr.fixedSpaceHint"));

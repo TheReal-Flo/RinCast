@@ -83,8 +83,8 @@ A PortCls/WaveRT kernel driver derived from Microsoft's SimpleAudioSample. It is
   - `pico/`: PICO 4, 4 Ultra and Neo3 controllers (`XR_BD_controller_interaction`,
     `XR_BD_ultra_controller_interaction`); the Motion Trackers, each as it is through PICO's
     `XR_BD_motion_tracking`, or the whole body through `XR_BD_body_tracking`; and face tracking
-    (`XR_BD_facial_simulation`), whose 52 expressions are sent as the Quest's 70. On PICO the app
-    uses the stage space, where the trackers are, and works velocities out from poses.
+    (`XR_BD_facial_simulation`), whose 52 expressions are sent as the Quest's 70. PICO derives
+    velocities from poses and honors the same **Fixed play space** setting as Quest. It is on by default.
   - Anything else gets plain OpenXR and Touch bindings. A new family is a `Headset` subclass and
     a line in `Headset::Create`.
 - `media/`: `AMediaCodec` decodes into an `AImageReader` surface. The images are wrapped as `EGLImage` and sampled as external OES textures. AAudio handles playback and microphone capture.
