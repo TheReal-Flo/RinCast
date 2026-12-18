@@ -41,9 +41,7 @@ class PicoHeadset : public Headset {
         };
     }
 
-    // The Motion Trackers are placed on the stage. PICO's velocities are in another space than
-    // its poses (ALVR works them out from poses too).
-    bool PreferStageSpace() const override { return true; }
+    // PICO's velocities are in another space than its poses (ALVR works them out from poses too).
     bool VelocitiesFromPoses() const override { return true; }
 
     bool BodySupported(const XrContext&) const override { return m_body.Supported(); }
