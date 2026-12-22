@@ -209,10 +209,13 @@ RcaxTrackingState Tracker::Convert(const rcvr::TrackingSnapshot& s, const rcvr::
     };
     if (headValid) {
         out.hmd = motion(s.hmd, kPoseTracked | kVelocities);
-        out.flags |= RCAX_TRACKING_USER_PRESENT;
     } else if (m_haveHead) {
         out.hmd = motion(m_lastHead, kPoseValid);  // tracking lost: where it was last seen
     }
+
+    // The headset app doesn't say whether it is worn; one that tracks is. Not cleared when tracking is
+    // lost for a moment: AXRB would take the controllers away from the game.
+    if (m_haveHead) out.flags |= RCAX_TRACKING_USER_PRESENT;
 
     for (int h = 0; h < 2; h++) {
         const rcvr::BridgeController& from = s.controllers[h];

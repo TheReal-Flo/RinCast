@@ -185,7 +185,8 @@ payload. Only programs of the same user may connect, one at a time.
    surface ids where ports aren't possible.
 3. `FRAME_SUBMIT` says which images hold the eyes, with the poses and the tracking sample they were
    rendered with. `FRAME_RELEASE` gives the images back as soon as the compositor has read them,
-   without waiting for the encoder. A frame that a newer one overtakes is released as dropped.
+   without waiting for the encoder. A frame that a newer one overtakes is released as dropped. While
+   a running game sends none, as when it loads, the headset keeps showing the last one.
 4. `TRACKING_STATE` (head, controllers, buttons, 26 joints per hand) goes into a shared memory file
    with a sequence lock, or over the socket if the file can't be made.
 5. `HAPTIC_EVENT` goes to the headset's controllers.

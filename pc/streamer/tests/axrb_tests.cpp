@@ -552,17 +552,19 @@ void TestTrackingBasics() {
     CHECK_NEAR(c.aim.linear_velocity[0], -0.2, 1e-5);
     CHECK(t.hand[0].flags == 0 && t.hand[1].flags == 0);
 
-    // Tracking lost: the head stays where it was, as a guess.
+    // Tracking lost: the head stays where it was, as a guess, and the headset on it.
     s.flags = 0;
     s.hmd = {};
     s.hmd.orientation[3] = 1;
     const auto lost = tracker.Convert(s, kNoHands, timing);
     CHECK(lost.hmd.flags == (RCAX_POSE_ORIENTATION_VALID | RCAX_POSE_POSITION_VALID));
     CHECK_NEAR(lost.hmd.pose.position[1], 1.7, 1e-6);
-    CHECK(!(lost.flags & RCAX_TRACKING_USER_PRESENT));
+    CHECK(lost.flags & RCAX_TRACKING_USER_PRESENT);
 
+    // The headset is gone, and the next one hasn't been anywhere yet.
     const auto idle = tracker.Idle(5);
-    CHECK(idle.sample_id == 3 && idle.hmd.flags == 0 && idle.controller[1].flags == 0 && idle.battery < 0);
+    CHECK(idle.sample_id == 3 && idle.flags == 0 && idle.hmd.flags == 0 && idle.controller[1].flags == 0 && idle.battery < 0);
+    CHECK(!(tracker.Convert(s, kNoHands, timing).flags & RCAX_TRACKING_USER_PRESENT));
 }
 
 void TestDisplayTimes() {

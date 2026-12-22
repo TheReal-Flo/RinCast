@@ -48,9 +48,8 @@ void VrStream::Run() {
     constexpr double kHalfRateBelowBpp = 0.03, kFullRateAboveBpp = 0.05;  // as on Windows
     bool halfRate = false, skipNext = false;
     bool streaming = false, firstFrameLogged = false;
-    int64_t lastFrameNs = 0, convertAvgNs = 0;
+    int64_t convertAvgNs = 0;
     const auto running = [&] {
-        lastFrameNs = rc::NowNs();
         if (streaming) return;
         streaming = true;
         m_streaming = true;
@@ -62,11 +61,13 @@ void VrStream::Run() {
         const bool pending = frames.WaitFrame(50);
         // Not before the encoder is about to want it: a newer one may come until then.
         if (pending && streaming && !m_paused) WaitForEncoder(convertAvgNs);
-        const int64_t now = rc::NowNs();
-        if (streaming && !m_paused) LogFrameFlow(now);
+        if (streaming && !m_paused) LogFrameFlow(rc::NowNs());
 
         const axrb::ClientInfo client = frames.Client();
-        if (streaming && (!client.running || now - lastFrameNs > 1'000'000'000LL)) {
+        // Until the game pauses, quits or dies; not when it sends no frames for a while, as many do
+        // while they load. SteamVR draws something then, AXRB has nobody who would: the headset keeps
+        // showing the last frame, and would leave VR if it was told that the stream waits.
+        if (streaming && !client.running) {
             streaming = false;
             m_streaming = false;
             connected = client.connected;
@@ -98,7 +99,6 @@ void VrStream::Run() {
         skipNext = halfRate && !skipNext;
         if (skipNext) {
             frames.Release(frame, RCAX_FRAME_DROPPED);
-            lastFrameNs = rc::NowNs();
             continue;
         }
 
