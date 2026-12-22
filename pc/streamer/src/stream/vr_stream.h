@@ -1,10 +1,11 @@
-// Encodes frames produced through the VR bridge (SteamVR or OpenXR) and
+// Encodes frames produced through the VR bridge (SteamVR, OpenXR, or AXRB on macOS) and
 // sends them with their render pose so the headset can reproject.
 #pragma once
 
 #include <atomic>
 #include <condition_variable>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <thread>
@@ -17,6 +18,7 @@
 #include "rc/platform.h"
 #include "rc/protocol.h"
 #include "video_sender.h"
+#include "vr_bridge.h"
 
 namespace rcs {
 
@@ -79,8 +81,12 @@ class VrStream {
     struct EncodeJob {
 #ifdef _WIN32
         ComPtr<ID3D11Texture2D> yuv;  // kept alive here: the converter may move on to a new size
-        DXGI_FORMAT format = DXGI_FORMAT_NV12;
+        const void* Picture() const { return yuv.Get(); }
+#else
+        std::shared_ptr<void> yuv;  // a CVPixelBuffer, released with it
+        const void* Picture() const { return yuv.get(); }
 #endif
+        uint32_t format = 0;  // DXGI_FORMAT; on macOS the CVPixelFormatType
         uint32_t width = 0, height = 0;  // encoded size
         uint32_t srcWidth = 0, srcHeight = 0;
         bool halfRate = false;
@@ -91,6 +97,7 @@ class VrStream {
         int64_t submitPcNs = 0;
         float renderOrientation[4] = {}, renderPosition[3] = {};
         float fovTan[2][4] = {};
+        float ipd = 0;
         std::vector<uint8_t> motion;  // the motion field, already in its wire form
     };
 
@@ -104,8 +111,11 @@ class VrStream {
         bool recovery = false;
     };
 
-    void Run();
+    void Run();  // the platform's
     void RunEncoder();
+    // The platform's part of RunEncoder: an encoder for pictures like the job's, and one of them.
+    std::unique_ptr<VideoEncoder> MakeEncoder(const EncodeJob& job, EncoderConfig config);
+    bool EncodePicture(VideoEncoder& encoder, const EncodeJob& job, bool keyframe, EncodedFrame& out);
     void RunSender();
     // Waits until the encoder is about to want the next frame (see Run).
     void WaitForEncoder(int64_t convertAvgNs);
@@ -113,6 +123,8 @@ class VrStream {
     void LogFrameFlow(int64_t now);
     // Where each eye's full-density square starts for this frame, from the gaze.
     void PlaceFovea(const float fovTan[2][4], float start[2][2]);
+    static const char* ProducerName(rcvr::ProducerKind kind);
+    static void WarnEvery5s(const char* reason);
 
     rc::Connection* m_connection;
     VrBridgeHost* m_bridge;
@@ -129,9 +141,7 @@ class VrStream {
     std::condition_variable m_jobReady;
     std::condition_variable m_jobTaken;
     std::optional<EncodeJob> m_job;  // the newest converted frame, not yet taken by the encoder
-#ifdef _WIN32
-    ID3D11Texture2D* m_encoding = nullptr;  // the YUV target the encoder is reading
-#endif
+    const void* m_encoding = nullptr;  // the picture the encoder is reading (EncodeJob::Picture)
     // When the encoder started its frame and how long a frame usually takes it: the conversion
     // thread takes the game's next frame just in time for the encoder (see Run).
     std::atomic<int64_t> m_encodeStartNs{0}, m_encodeAvgNs{0};
