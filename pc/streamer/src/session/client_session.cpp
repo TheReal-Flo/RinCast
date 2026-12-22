@@ -382,7 +382,11 @@ void ClientSession::HandleMessage(const json& m) {
         // Steam VR launch timeout.
         if (m_steamVrLaunchNs && rc::NowNs() - m_steamVrLaunchNs > 90'000'000'000LL) {
             m_steamVrLaunchNs = 0;
+#ifdef RINCAST_AXRB_BRIDGE
+            NotifyVrState("error", "openxr", "", "The game in AXRB isn't sending a picture.");
+#else
             NotifyVrState("error", "steamvr", "", "SteamVR did not start. Check SteamVR on your PC.");
+#endif
         }
         FollowSteamVrResolution();
         // Server statistics for the headset's performance overlay.
@@ -944,8 +948,18 @@ void ClientSession::StartVr() {
     m_vrMatchedWidth = seenW;
     m_vrMatchedHeight = seenH;
     m_vrSeenWidth = m_vrSeenHeight = 0;
-    const double maxTotalW = std::min<double>(caps.maxDecodeWidth, codec == rc::VideoCodec::H264 ? 4096 : 8192);
-    const double maxH = std::min<double>(caps.maxDecodeHeight, codec == rc::VideoCodec::H264 ? 4096 : 8192);
+#ifdef __APPLE__
+    // VideoToolbox takes less than the codec allows: H.264 up to level 5.2's picture, HEVC what
+    // the Mac was asked for at start.
+    const EncoderCaps& enc = App::Get().Caps();
+    const double encoderW = codec == rc::VideoCodec::H264 ? 4096 : enc.maxWidth;
+    const double encoderH = codec == rc::VideoCodec::H264 ? 2304 : enc.maxHeight;
+#else
+    const double encoderW = codec == rc::VideoCodec::H264 ? 4096 : 8192;
+    const double encoderH = codec == rc::VideoCodec::H264 ? 4096 : 8192;
+#endif
+    const double maxTotalW = std::min<double>(caps.maxDecodeWidth, encoderW);
+    const double maxH = std::min<double>(caps.maxDecodeHeight, encoderH);
     const double limit = std::min(maxTotalW / (eyeW * 2), maxH / eyeH);
     if (limit < 1.0) {
         eyeW *= limit;
@@ -1095,6 +1109,19 @@ void ClientSession::StopVr() {
 }
 
 void ClientSession::LaunchSteamVr() {
+#ifdef RINCAST_AXRB_BRIDGE
+    // On a Mac VR comes from AXRB, and its games are started there. One that starts opens in the
+    // headset by itself; this is the way back into one, or to hear that none is running.
+    StartVr();
+    if (m_vr && m_vr->Running()) {
+        m_vr->RequestKeyframe();
+    } else if (App::Get().Bridge().ActiveProducer() != rcvr::ProducerKind::None) {
+        m_steamVrLaunchNs = rc::NowNs();
+        NotifyVrState("launching", "openxr", App::Get().Bridge().ApplicationName());
+    } else {
+        NotifyVrState("error", "openxr", "", "No game is running in AXRB. Start one on your Mac and it opens here.");
+    }
+#else
     if (!steamvr::SteamVrPath()) {
         NotifyVrState("error", "steamvr", "", "SteamVR is not installed on this PC.");
         return;
@@ -1121,6 +1148,7 @@ void ClientSession::LaunchSteamVr() {
                       "SteamVR is not sending frames to RinCast. If it is using PICO Connect or another headset "
                       "driver, use Restart SteamVR in RinCast to switch to RinCast.");
     }
+#endif
 }
 
 void ClientSession::NotifyVrState(const std::string& state, const std::string& producer, const std::string& app,
@@ -1132,6 +1160,11 @@ void ClientSession::NotifyVrState(const std::string& state, const std::string& p
     {
         std::lock_guard lock(m_mutex);
         if (m_vrState == effective && m_vrProducer == producer && m_vrApp == app && error.empty()) return;
+#ifdef RINCAST_AXRB_BRIDGE
+        // The headset was just told that no game is running. A stream that then starts to wait for
+        // one has nothing to add, and would undo it: the headset leaves VR on the error only.
+        if (m_vrState == "error" && effective == "waiting" && producer.empty()) return;
+#endif
         m_vrState = effective;
         m_vrProducer = producer;
         m_vrApp = app;

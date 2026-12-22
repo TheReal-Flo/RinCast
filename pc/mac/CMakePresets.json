@@ -1,0 +1,48 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": { "major": 3, "minor": 22, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Unix Makefiles",
+      "binaryDir": "${sourceDir}/../../build/mac-${presetName}",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin" },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "12.3",
+        "RINCAST_CORE_TESTS": "ON"
+      }
+    },
+    {
+      "name": "arm64",
+      "displayName": "Apple Silicon",
+      "inherits": "base",
+      "cacheVariables": { "CMAKE_OSX_ARCHITECTURES": "arm64" }
+    },
+    {
+      "name": "x86_64",
+      "displayName": "Intel Macs",
+      "inherits": "base",
+      "cacheVariables": { "CMAKE_OSX_ARCHITECTURES": "x86_64" }
+    },
+    {
+      "name": "universal",
+      "displayName": "Both in one binary, as released",
+      "inherits": "base",
+      "cacheVariables": { "CMAKE_OSX_ARCHITECTURES": "arm64;x86_64" }
+    },
+    {
+      "name": "debug",
+      "displayName": "Apple Silicon, for a debugger",
+      "inherits": "arm64",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "arm64", "configurePreset": "arm64", "jobs": 8 },
+    { "name": "x86_64", "configurePreset": "x86_64", "jobs": 8 },
+    { "name": "universal", "configurePreset": "universal", "jobs": 8 },
+    { "name": "debug", "configurePreset": "debug", "jobs": 8 }
+  ]
+}

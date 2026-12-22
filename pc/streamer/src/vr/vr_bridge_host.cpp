@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <utility>
 
+#include "../session/client_session.h"
 #include "../settings.h"
 #include "rc/platform.h"
 #include "rc/protocol.h"
@@ -68,6 +69,22 @@ bool VrBridgeHost::Start() {
     m_shared->latestReadySlot = -1;
     m_gpu = DescribeGpu();
 #endif
+#ifdef RINCAST_AXRB_BRIDGE
+    m_axrb = std::make_unique<axrb::Server>(axrb::CreateSurfaceImporter(), [this](const RcaxHapticEvent& e) {
+        rcvr::HapticEvent event{};
+        event.hand = e.hand;
+        event.durationS = float(double(e.duration_ns) / 1e9);
+        event.frequency = e.frequency;
+        event.amplitude = e.amplitude;
+        HapticHandler handler;
+        {
+            std::lock_guard lock(m_mutex);
+            handler = m_onHaptic;
+        }
+        if (handler) handler(event);
+    });
+    if (!m_axrb->Start()) m_axrb.reset();  // it said why; the desktop works without
+#endif
 
     // Restore the last headset configuration so SteamVR can start before a
     // headset connects (it then shows as "standby").
@@ -101,6 +118,9 @@ bool VrBridgeHost::Start() {
 void VrBridgeHost::Stop() {
     m_running = false;
     if (m_thread.joinable()) m_thread.join();
+#ifdef RINCAST_AXRB_BRIDGE
+    m_axrb.reset();
+#endif
 #ifndef _WIN32
     if (m_shared) munmap(m_shared, sizeof(rcvr::Shared));
     m_shared = nullptr;
@@ -198,7 +218,7 @@ void VrBridgeHost::SetTouchControllers(bool touch) {
 }
 
 bool VrBridgeHost::Configure(const rcvr::DisplayConfig& config) {
-    std::lock_guard lock(m_mutex);
+    std::unique_lock lock(m_mutex);
     m_driftNsPerS = 0;  // another session, maybe another headset: learn its drift afresh
     rcvr::DisplayConfig c = config;
     c.adapterLuid = m_gpu.luid;
@@ -226,7 +246,15 @@ bool VrBridgeHost::Configure(const rcvr::DisplayConfig& config) {
                         .dump());
     // A running SteamVR keeps the resolution it started with; refresh rate, field of view,
     // IPD and the stream's size are applied live by our driver (it watches configGeneration).
-    return renderSizeChanged && m_shared->producerKind == LONG(rcvr::ProducerKind::SteamVR);
+    const bool needsRestart = renderSizeChanged && m_shared->producerKind == LONG(rcvr::ProducerKind::SteamVR);
+    lock.unlock();
+#ifdef RINCAST_AXRB_BRIDGE
+    if (m_axrb) {
+        const std::string name = HeadsetName(c.headsetModel);
+        m_axrb->Configure(c, name.empty() ? c.headsetModel : name);
+    }
+#endif
+    return needsRestart;
 }
 
 bool VrBridgeHost::SteamVrEyeSize(uint32_t& width, uint32_t& height) const {
@@ -242,6 +270,9 @@ rcvr::DisplayConfig VrBridgeHost::LastConfig() const {
 }
 
 void VrBridgeHost::SetHeadsetConnected(bool connected) {
+#ifdef RINCAST_AXRB_BRIDGE
+    if (m_axrb) m_axrb->SetHeadsetConnected(connected);
+#endif
     std::lock_guard lock(m_mutex);
     if (!m_shared) return;
     InterlockedExchange(&m_shared->headsetConnected, connected ? 1 : 0);
@@ -256,6 +287,9 @@ void VrBridgeHost::SetHeadsetConnected(bool connected) {
 }
 
 void VrBridgeHost::PublishTracking(const rcvr::TrackingSnapshot& snapshot) {
+#ifdef RINCAST_AXRB_BRIDGE
+    if (m_axrb && m_shared) m_axrb->PublishTracking(snapshot, __atomic_load_n(&m_shared->vsyncEpochNs, __ATOMIC_RELAXED));
+#endif
     std::lock_guard lock(m_mutex);
     if (!m_shared) return;
     rcvr::WriteTracking(m_shared, snapshot);
@@ -272,12 +306,18 @@ void VrBridgeHost::PublishBody(const rcvr::BodySnapshot& snapshot) {
 }
 
 void VrBridgeHost::PublishHand(int hand, const rcvr::HandSnapshot& snapshot) {
+#ifdef RINCAST_AXRB_BRIDGE
+    if (m_axrb) m_axrb->PublishHand(hand, snapshot);
+#endif
     std::lock_guard lock(m_mutex);
     if (m_shared) rcvr::WriteHand(m_shared, hand, snapshot);
 }
 
 void VrBridgeHost::Recenter() {
     if (m_shared) InterlockedIncrement(&m_shared->recenterCount);
+#ifdef RINCAST_AXRB_BRIDGE
+    if (m_axrb) m_axrb->Recenter();
+#endif
 }
 
 void VrBridgeHost::ShiftVsync(int64_t shiftNs) {
@@ -339,6 +379,23 @@ void VrBridgeHost::RecoverFromDeadProducer() {
     InterlockedIncrement(&m_shared->configGeneration);
 }
 
+#ifdef RINCAST_AXRB_BRIDGE
+// AXRB doesn't write to this shared memory. What the rest of the streamer asks it, who produces
+// frames and with which game, is filled in here.
+void VrBridgeHost::ShowAxrbClient(int64_t now) {
+    const axrb::ClientInfo client = m_axrb ? m_axrb->Frames().Client() : axrb::ClientInfo{};
+    if (!client.connected && !m_axrbShown) return;
+    std::lock_guard lock(m_mutex);
+    m_axrbShown = client.connected;
+    const std::string& name = client.application.empty() ? client.name : client.application;
+    // Only when it is another one: the UI reads it without a lock.
+    if (std::strncmp(m_shared->applicationName, name.c_str(), sizeof(m_shared->applicationName) - 1) != 0)
+        std::snprintf(m_shared->applicationName, sizeof(m_shared->applicationName), "%s", name.c_str());
+    InterlockedExchange64(&m_shared->producerHeartbeatNs, client.connected ? now : 0);
+    InterlockedExchange(&m_shared->producerKind, LONG(client.connected ? rcvr::ProducerKind::OpenXR : rcvr::ProducerKind::None));
+}
+#endif
+
 void VrBridgeHost::HeartbeatLoop() {
     // Haptics are latency sensitive: poll at 1 kHz-ish, heartbeat at 10 Hz.
     int64_t lastBeat = 0;
@@ -361,6 +418,9 @@ void VrBridgeHost::HeartbeatLoop() {
         InterlockedExchange64(&m_shared->vsyncEpochNs, m_epochBaseNs + int64_t(phaseNs));
         if (now - lastBeat > 100'000'000LL) {
             InterlockedExchange64(&m_shared->streamerHeartbeatNs, now);
+#ifdef RINCAST_AXRB_BRIDGE
+            ShowAxrbClient(now);
+#endif
             lastBeat = now;
         }
         if (now - lastProducerCheck > 500'000'000LL) {

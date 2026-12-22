@@ -1,6 +1,7 @@
-// Hardware video encoding on macOS with VideoToolbox (H.264, HEVC; 10-bit HEVC where the Mac
-// has it). The shared VideoEncoder interface, so the sender's bitrate and loss handling are the
-// same as on Windows; frames come in as ScreenCaptureKit's CVPixelBuffers.
+// Hardware video encoding on macOS with VideoToolbox (H.264, HEVC, 10-bit HEVC and AV1, each
+// where the Mac has it). The shared VideoEncoder interface, so the sender's bitrate and loss
+// handling are the same as on Windows; pictures come in as CVPixelBuffers, from ScreenCaptureKit
+// (desktop) or MetalCompositor (VR).
 #pragma once
 
 #import <CoreVideo/CoreVideo.h>
@@ -15,8 +16,8 @@ class VtEncoder : public VideoEncoder {
     ~VtEncoder() override;
 
     bool Init(const EncoderConfig& config);
-    // Synchronous: returns once the frame's bitstream (Annex B, parameter sets on keyframes)
-    // is in `out`.
+    // Synchronous: returns once the frame's bitstream (Annex B with the parameter sets on
+    // keyframes; AV1: a temporal unit with the sequence header on them) is in `out`.
     bool Encode(CVPixelBufferRef input, bool forceKeyframe, EncodedFrame& out);
 
     void SetBitrate(uint32_t kbps) override;

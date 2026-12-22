@@ -26,6 +26,8 @@ struct EncoderConfig {
     bool desktop = false;
 #ifdef _WIN32
     DXGI_FORMAT inputFormat = DXGI_FORMAT_B8G8R8A8_UNORM;  // or R8G8B8A8_UNORM
+#elif defined(__APPLE__)
+    uint32_t pixelFormat = 0;  // the pictures' CVPixelFormatType; 0: 32BGRA, as the screen is captured
 #endif
     // VR: spend fewer bits towards the lens edges, where the Quest's optics blur the
     // image anyway (needs SetFoveation; NVENC only).

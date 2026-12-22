@@ -1,14 +1,20 @@
 // Streamer side of the VR bridge: owns the shared memory, the shared eye
-// textures and the events that the SteamVR driver / OpenXR runtime use.
+// textures and the events that the SteamVR driver / OpenXR runtime use. On macOS the games come
+// from AXRB instead, over a bridge of their own (axrb/axrb_server.h), which gets the same
+// configuration and tracking from here.
 #pragma once
 
 #include <atomic>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <thread>
 
 #include "../gpu.h"
 #include "vr_bridge.h"
+#ifdef RINCAST_AXRB_BRIDGE
+#include "axrb/axrb_server.h"
+#endif
 
 namespace rcs {
 
@@ -48,6 +54,10 @@ class VrBridgeHost {
     HANDLE FrameEvent() const { return m_frameEvent; }
     ID3D11Device* Device() const { return m_device.Get(); }
 #endif
+#ifdef RINCAST_AXRB_BRIDGE
+    // Null when it couldn't start.
+    axrb::Server* Axrb() const { return m_axrb.get(); }
+#endif
     UINT VendorId() const { return m_gpu.vendorId; }
     // Shared texture for a slot (same device as Device()).
 #ifdef _WIN32
@@ -69,6 +79,13 @@ class VrBridgeHost {
     void HeartbeatLoop();
     bool CreateTextures(uint32_t width, uint32_t height);
     void RecoverFromDeadProducer();
+#ifdef RINCAST_AXRB_BRIDGE
+    void ShowAxrbClient(int64_t now);
+
+    // Called without m_mutex held: it has locks of its own, and calls back for haptics.
+    std::unique_ptr<axrb::Server> m_axrb;
+    bool m_axrbShown = false;  // heartbeat loop only
+#endif
 
 #ifdef _WIN32
     HANDLE m_mapping = nullptr;

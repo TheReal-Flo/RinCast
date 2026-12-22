@@ -1,0 +1,6 @@
+// Made by pc/mac/CMakeLists.txt from vr_composite_params.h and vr_composite.metal.
+#pragma once
+
+inline constexpr char kVrCompositeMetal[] = R"RCMETAL(#include <metal_stdlib>
+@RINCAST_METAL_PARAMS@
+@RINCAST_METAL_KERNEL@)RCMETAL";

@@ -324,7 +324,7 @@ inline LONG WaitSignal(volatile LONG* counter, LONG seen, DWORD timeoutMs) {
     return __atomic_load_n(counter, __ATOMIC_SEQ_CST);
 }
 #else
-// Without a futex (macOS, where no VR producer runs yet): the counter alone, polled.
+// Without a futex (macOS, where VR frames come over the AXRB bridge instead): the counter alone, polled.
 inline void Signal(volatile LONG* counter) { __atomic_add_fetch(counter, 1, __ATOMIC_SEQ_CST); }
 inline LONG WaitSignal(volatile LONG* counter, LONG seen, DWORD timeoutMs) {
     const int64_t end = QpcNowNs() + int64_t(timeoutMs) * 1000000;

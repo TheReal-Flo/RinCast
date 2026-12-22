@@ -1,5 +1,5 @@
-// PC VR where there's no runtime to stream from yet: macOS, and Linux until the RinCast Monado
-// runtime is done (docs/LINUX.md). The stream says it's waiting and never gets a frame.
+// PC VR where there's no runtime to stream from yet: Linux, until the RinCast Monado runtime is
+// done (docs/LINUX.md). The stream says it's waiting and never gets a frame.
 #include "stream/vr_stream.h"
 
 #include "rc/platform.h"
