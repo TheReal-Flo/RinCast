@@ -14,8 +14,9 @@ through SteamVR. There's no subscription and no store purchase.
 
 - Windows 10 or 11, 64-bit, with an NVIDIA, AMD or Intel GPU that can encode video.
 - Or a Mac with macOS 12.3+ (13+ for system audio). The macOS streamer is a Terminal
-  app for desktop streaming only: there's no PC VR / SteamVR driver on macOS. See
-  [pc/mac/README.md](pc/mac/README.md).
+  app that streams the desktop. There's no SteamVR driver on macOS; VR games running in
+  AXRB on the Mac can stream experimentally ([docs/macos-streamer.md](docs/macos-streamer.md)).
+  See [pc/mac/README.md](pc/mac/README.md).
 - [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) (already included with Windows 11 and most Windows 10 PCs).
 - Meta Quest 3, Quest 3S, Quest Pro or Quest 2, with [developer mode](https://developers.meta.com/horizon/documentation/native/android/mobile-device-setup/) on to install the app.
   PICO 4 and PICO 4 Ultra work with the same app (not tested on a PICO yet): turn on USB debugging
@@ -186,6 +187,7 @@ scripts\build-all.ps1           # builds everything into dist\
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the pieces fit together.
 - [docs/PROTOCOL.md](docs/PROTOCOL.md): wire protocol.
 - [docs/BUILDING.md](docs/BUILDING.md): toolchains, building, testing, signing and releasing.
+- [docs/macos-streamer.md](docs/macos-streamer.md): VR from a Mac with AXRB: building, testing, running.
 - [server/README.md](server/README.md): running the account server.
 - [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 

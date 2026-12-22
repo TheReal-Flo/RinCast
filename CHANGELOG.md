@@ -12,6 +12,10 @@ Notable changes to RinCast. Versions follow [Semantic Versioning](https://semver
 
 ### Added
 
+- Experimental: VR games that AXRB runs on a Mac stream to the headset, without SteamVR. The
+  macOS streamer takes the game's pictures over a local bridge, composites them with Metal,
+  encodes them with VideoToolbox and sends head, controller and hand tracking back. The headset
+  app needs no update. Not run on a Mac yet. How to build, test and use it: `docs/macos-streamer.md`.
 - Battery status in SteamVR for Quest and PICO headsets, with PICO controller
   charge in 20% steps through OpenXR. Last-reported charge remains visible while
   a connected headset sleeps. Update the APK, PC streamer and driver together.
@@ -37,8 +41,7 @@ Notable changes to RinCast. Versions follow [Semantic Versioning](https://semver
   ScreenCaptureKit and encoded in hardware with VideoToolbox (HEVC, 10-bit where the Mac has
   it, or H.264). It runs the Windows streamer's own session code, so it asks before a new
   headset connects (in Terminal, for now) and has the same settings, account, adaptive
-  bitrate, loss recovery and frame pacing. Desktop only: no PC VR on a Mac. See
-  `pc/mac/README.md`.
+  bitrate, loss recovery and frame pacing. See `pc/mac/README.md`.
 - Releases include `RinCast-<version>-macos-universal.zip` (one binary for Apple Silicon and
   Intel Macs) next to the Windows package, with its checksum in `SHA256SUMS.txt`. CI builds
   and packages it for every push and pull request, and builds the streamer's shared code for

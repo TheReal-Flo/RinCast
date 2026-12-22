@@ -30,6 +30,8 @@ jobs:
         run: build\pc\bin\Release\rincast-core-tests.exe
       - name: Controller tests
         run: build\pc\bin\Release\rincast-controller-tests.exe
+      - name: AXRB bridge tests
+        run: build\pc\bin\Release\rincast-axrb-tests.exe
       - name: Controller resource checks
         run: python scripts/validate-controller-resources.py
       - name: Headset passthrough geometry tests
@@ -101,18 +103,22 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake ninja-build pkg-config libcurl4-openssl-dev
       - name: Build
         run: |
-          cmake -S pc/linux -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake -S pc/linux -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DRINCAST_CORE_TESTS=ON
           cmake --build build/linux
+      # The macOS streamer's bridge to AXRB, over a real socket. Not the core tests: their
+      # discovery check needs multicast, which hosted runners drop.
+      - name: AXRB bridge tests
+        run: build/linux/axrb-tests/rincast-axrb-tests
 
   macos:
     name: macOS streamer
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v5
-      # Build and package only. Capture / input injection need TCC consents a headless
-      # runner can't grant, and hosted runners drop IPv6 link-local multicast, which
+      # Build, the AXRB bridge's tests, package. Capture / input injection need TCC consents a
+      # headless runner can't grant, and hosted runners drop IPv6 link-local multicast, which
       # core_tests.cpp's discovery check requires. Both work with --test on a real Mac.
-      - name: Build and package
+      - name: Build, test the AXRB bridge and package
         run: bash scripts/build-mac.sh
       - uses: actions/upload-artifact@v4
         with:

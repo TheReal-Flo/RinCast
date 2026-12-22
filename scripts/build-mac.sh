@@ -14,8 +14,9 @@
 # a plain command-line executable, and Screen Recording / Accessibility are runtime
 # TCC grants made by the user, not signing entitlements (see pc/mac/README.md).
 #
-# CI and the release workflow call this without --test: hosted runners drop IPv6
-# link-local multicast, so the discovery test in the shared core suite can't pass
+# The tests of the AXRB bridge always run: they take a few seconds and need nothing but
+# the build. CI and the release workflow call this without --test: hosted runners drop
+# IPv6 link-local multicast, so the discovery test in the shared core suite can't pass
 # there. It does pass on a normal Mac.
 #
 # Requirements: macOS with Xcode Command Line Tools and CMake >= 3.22.
@@ -87,6 +88,12 @@ if [[ $arch == universal ]]; then
         [[ $slices == *"$slice"* ]] || die "$bin has no $slice slice"
     done
     echo "== $slices"
+fi
+
+# An Apple Silicon Mac runs a build for Intel alone only with Rosetta, which it may not have.
+if [[ $arch == universal || $arch == "$(uname -m)" ]]; then
+    echo "== AXRB bridge tests"
+    "$build_dir/axrb-tests/rincast-axrb-tests"
 fi
 
 if ((tests)); then

@@ -34,12 +34,18 @@ cmake -S pc -B build\pc -DRINCAST_CORE_TESTS=ON
 cmake --build build\pc --config Release
 build\pc\bin\Release\rincast-core-tests.exe
 build\pc\bin\Release\rincast-controller-tests.exe
+build\pc\bin\Release\rincast-axrb-tests.exe
 python scripts/validate-controller-resources.py
 ```
 
 The controller tests cover profile selection, startup registration gates, grip/aim
 transforms, skeleton preservation, shared config snapshots and model-cache recovery.
 Native Pico models require SteamVR's `vrlink` resources; they do not require PICO Connect.
+
+`rincast-axrb-tests` covers the macOS streamer's bridge to AXRB
+([macos-streamer.md](macos-streamer.md)): message framing, the connection's states, the life of a
+frame, tracking, the encoder's bitstream and the compositor's kernel. On Linux and macOS it also runs
+the server over a real socket. It builds on its own too: `cmake -S pc/streamer/tests -B build/axrb-tests`.
 
 You can run the streamer straight from that folder. It finds the driver
 relative to its own path.
@@ -61,6 +67,7 @@ here. If you have a local copy, build it with `-DRINCAST_BUILD_OPENXR=ON`
   - `--limit-mbps N` sends the stream through a simulated link of N Mbit/s with a large buffer, like a slow upload. The progress lines show the bitrate that arrives and the queueing delay, so you can watch the bitrate control.
   - `--move` moves the right controller on a known path for `pose-probe`, and `--hz` sets the refresh rate.
   - `--press-system S` presses the system button S seconds after VR started, to close the dashboard SteamVR opens by itself (while it is open, SteamVR shows its own scene instead of the game).
+- **axrb-sim** (macOS). Stands in for AXRB: draws a test room and hands it to the macOS streamer over the bridge, and prints how its frames were used and the tracking it gets. Use it with `headset-sim --vr`; see [macos-streamer.md](macos-streamer.md).
 - **pose-probe.** Checks the controller timing in SteamVR. Run it next to `headset-sim --vr --move`.
   - `pose-probe [seconds]` prints how far ahead of real time SteamVR's controller pose is.
   - `pose-probe --scene [seconds] [log] [busy ms]` runs as a VR app (optionally spending `busy ms` per frame like a heavy game) and logs which head pose and controller pose each frame got (and whether the dashboard was open), to compare with `headset-sim`'s `samples.txt` and `vr-frames.txt` (the pose each streamed frame was tagged with).
@@ -251,10 +258,11 @@ deployable image.
 
 ## macOS streamer
 
-`scripts/build-mac.sh` builds `mac/` into `build-mac/` and packs the release zip:
+`scripts/build-mac.sh` builds `pc/mac/` into `build-mac/`, runs the tests of the AXRB bridge and packs
+the release zip:
 
 ```sh
-scripts/build-mac.sh               # build + zip
+scripts/build-mac.sh               # build + bridge tests + zip
 scripts/build-mac.sh --test        # also runs the shared core tests
 ```
 
@@ -265,13 +273,17 @@ link-local multicast, which the core tests' discovery check needs. On a normal M
 The output is `dist/RinCast-<version>-macos-universal.zip`, holding one `RinCast/`
 folder with a universal binary (`arm64` + `x86_64`), `README.md`, `VERSION`,
 `LICENSE` and `THIRD_PARTY_NOTICES.md`. The deployment target is macOS 12.3; system
-audio capture needs macOS 13+. For a plain build without the zip, use CMake directly:
+audio capture needs macOS 13+. For a plain build without the zip, use a CMake preset
+(`arm64`, `x86_64`, `universal` or `debug`), which builds into `build/mac-<preset>/`:
 
 ```sh
-cmake -S pc/mac -B build-mac -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_OSX_ARCHITECTURES='arm64;x86_64' -DCMAKE_OSX_DEPLOYMENT_TARGET=12.3
-cmake --build build-mac --parallel
+cd pc/mac
+cmake --preset arm64
+cmake --build --preset arm64
 ```
+
+Streaming VR games from AXRB, and testing that without AXRB or a headset, is in
+[macos-streamer.md](macos-streamer.md).
 
 The binary isn't code-signed or notarised: no Apple Developer certificate is needed
 to build it. See [pc/mac/README.md](../pc/mac/README.md) for the Gatekeeper workaround and

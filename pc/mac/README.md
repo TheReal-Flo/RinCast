@@ -1,7 +1,9 @@
 # RinCast Streamer for macOS
 
 Streams your Mac's displays and sound to the RinCast headset app (Meta Quest, PICO), with the
-headset's controllers as mouse and keyboard. Desktop only: there is no PC VR on macOS.
+headset's controllers as mouse and keyboard. SteamVR doesn't exist on macOS, but VR games that AXRB
+runs on the Mac can stream to the headset too: see
+[docs/macos-streamer.md](../../docs/macos-streamer.md).
 
 It is the same streamer as on Windows: the same pairing and approval of headsets, settings,
 account, adaptive bitrate, loss recovery and frame pacing (`pc/streamer/src`). Only what touches
@@ -13,6 +15,8 @@ the system is macOS's own, in `pc/streamer/src/platform/mac`:
   B-frames, keyframes only when the headset needs one.
 - **Sound:** ScreenCaptureKit's system audio (macOS 13 or later), as 48 kHz Opus like on
   Windows. The headset's microphone has no virtual device to go to on a Mac yet.
+- **VR (experimental):** games from AXRB, over a bridge without SteamVR. Metal puts both eyes into
+  one picture straight from the game's IOSurfaces, and VideoToolbox encodes it.
 - **Mouse and keyboard:** CGEvents. The headset sends Windows key codes; they map to the Mac's key
   positions, so your own keyboard layout decides the characters.
 
@@ -61,16 +65,17 @@ Requirements: macOS 12.3 or later (13 for sound), the Xcode Command Line Tools
 (`xcode-select --install`) and CMake 3.22 or later.
 
 ```bash
-scripts/build-mac.sh              # universal binary + dist/RinCast-<version>-macos-universal.zip
+scripts/build-mac.sh              # universal binary, bridge tests + dist/RinCast-<version>-macos-universal.zip
 scripts/build-mac.sh --test       # also runs the shared core tests
 ```
 
 or with CMake directly:
 
 ```bash
-cmake -S pc/mac -B build-mac -DCMAKE_BUILD_TYPE=Release
-cmake --build build-mac --parallel
-./build-mac/rincast-streamer
+cd pc/mac
+cmake --preset arm64              # or x86_64, universal, debug
+cmake --build --preset arm64
+../../build/mac-arm64/rincast-streamer
 ```
 
 CI builds and packages it on a macOS runner for every push and pull request, without `--test`:
