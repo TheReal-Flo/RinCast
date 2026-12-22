@@ -139,7 +139,7 @@ int PicoBody::AssignRole(XrContext& xr, XrTime time, const XrPosef& pose) const 
 
 bool PicoBody::LocateTrackers(XrContext& xr, XrTime time, rc::BodyTrackingPayload& out) {
     if (!m_originSet) {
-        // Puts the trackers' poses in the stage, the app's space on PICO (see PreferStageSpace).
+        // Request floor-level poses for the Motion Trackers.
         const XrResult r = m_setConfig(xr.Session(), kPicoConfigTrackingOrigin, "1");
         if (XR_FAILED(r)) RC_LOGW("PICO tracking origin not set (%d)", int(r));
         m_originSet = true;
