@@ -1,0 +1,89 @@
+// Just enough of Metal's language to compile vr_composite.metal as C++ and run it on the CPU.
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <vector>
+
+#define kernel inline
+#define constant const
+
+using uint = uint32_t;
+
+namespace metal {
+
+struct float2 {
+    float x = 0, y = 0;
+    float2() = default;
+    float2(float x, float y) : x(x), y(y) {}
+};
+struct float3 {
+    float x = 0, y = 0, z = 0;
+    float3() = default;
+    float3(float x, float y, float z) : x(x), y(y), z(z) {}
+};
+struct float4 {
+    float x = 0, y = 0, z = 0, w = 0;
+    float4() = default;
+    float4(float x, float y, float z, float w) : x(x), y(y), z(z), w(w) {}
+};
+struct uint2 {
+    uint x = 0, y = 0;
+    uint2(uint x, uint y) : x(x), y(y) {}
+};
+inline float2 operator+(float2 a, float2 b) { return {a.x + b.x, a.y + b.y}; }
+inline float3 operator*(float3 a, float s) { return {a.x * s, a.y * s, a.z * s}; }
+inline float3& operator+=(float3& a, float3 b) { return a = {a.x + b.x, a.y + b.y, a.z + b.z}; }
+inline float4 operator*(float4 a, float s) { return {a.x * s, a.y * s, a.z * s, a.w * s}; }
+inline float4& operator+=(float4& a, float4 b) { return a = {a.x + b.x, a.y + b.y, a.z + b.z, a.w + b.w}; }
+inline float dot(float3 a, float3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+inline float clamp(float v, float lo, float hi) { return std::min(std::max(v, lo), hi); }
+inline float2 clamp(float2 v, float2 lo, float2 hi) { return {clamp(v.x, lo.x, hi.x), clamp(v.y, lo.y, hi.y)}; }
+inline float pow(float a, float b) { return std::pow(a, b); }
+inline float floor(float a) { return std::floor(a); }
+
+enum class coord { pixel };
+enum class address { clamp_to_edge };
+enum class filter { linear };
+struct sampler {
+    constexpr sampler(coord, address, filter) {}
+};
+enum class access { sample, write };
+
+// A picture in memory; copies of the texture share it, as in Metal.
+struct Image {
+    uint width = 0, height = 0;
+    std::vector<float4> pixels;
+    std::vector<int> writes;
+    Image(uint w, uint h) : width(w), height(h), pixels(size_t(w) * h), writes(size_t(w) * h) {}
+    float4& At(uint x, uint y) { return pixels[size_t(y) * width + x]; }
+    const float4& At(uint x, uint y) const { return pixels[size_t(y) * width + x]; }
+};
+
+template <typename T, access A>
+struct texture2d {
+    Image* image = nullptr;
+
+    float4 sample(sampler, float2 at) const {
+        const float x = at.x - 0.5f, y = at.y - 0.5f;
+        const float fx = std::floor(x), fy = std::floor(y);
+        const auto pixel = [&](float px, float py) {
+            const int ix = std::clamp(int(px), 0, int(image->width) - 1), iy = std::clamp(int(py), 0, int(image->height) - 1);
+            return image->At(uint(ix), uint(iy));
+        };
+        const float u = x - fx, v = y - fy;
+        float4 c = pixel(fx, fy) * ((1 - u) * (1 - v));
+        c += pixel(fx + 1, fy) * (u * (1 - v));
+        c += pixel(fx, fy + 1) * ((1 - u) * v);
+        c += pixel(fx + 1, fy + 1) * (u * v);
+        return c;
+    }
+    void write(float4 value, uint2 at) const {
+        if (at.x >= image->width || at.y >= image->height) return;  // as Metal: no effect
+        image->At(at.x, at.y) = value;
+        image->writes[size_t(at.y) * image->width + at.x]++;
+    }
+};
+
+}  // namespace metal

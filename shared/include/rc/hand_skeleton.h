@@ -93,6 +93,35 @@ inline void HandJointsToBones(int hand, const Pose joints[kHandJointCount], Pose
     for (int i = 0; i < 5; i++) bones[26 + i] = aux(joints[auxJoints[i]]);
 }
 
+// The way back, for a PC program that wants OpenXR's joints (the AXRB bridge): the bones above, and
+// the controller pose they came with (HandDevicePose for an empty hand), to joints in its space.
+inline void HandBonesToJoints(int hand, const Pose& device, const Pose bones[kHandBoneCount], Pose joints[kHandJointCount]) {
+    using namespace hand_detail;
+    const bool left = hand == 0;
+    const Q deviceQ = GetQ(device);
+    const V deviceV = GetV(device);
+    const auto placed = [](V origin, Q q, V offset) {
+        const V r = Rotate(q, offset);
+        return V{origin.x + r.x, origin.y + r.y, origin.z + r.z};
+    };
+    const V palmOffset = DeviceInPalmPosition(hand);
+    joints[0] = Make(Mul(deviceQ, Conj(DeviceInPalmRotation(hand))),
+                     placed(deviceV, deviceQ, {-palmOffset.x, -palmOffset.y, -palmOffset.z}));
+    const Q rootFix = Mul(Rx(180), Rz(left ? -90.f : 90.f));
+    joints[1] = Make(Mul(Mul(deviceQ, GetQ(bones[1])), Conj(rootFix)), placed(deviceV, deviceQ, GetV(bones[1])));
+    const Q wristQ = Mul(GetQ(joints[1]), Mul(Ry(-90), Rx(90)));
+    for (int i = 2; i < kHandJointCount; i++) {
+        const bool first = i == 2 || i == 6 || i == 11 || i == 16 || i == 21;
+        const Q parentQ = first ? wristQ : GetQ(joints[i - 1]);
+        const V parentV = GetV(joints[first ? 1 : i - 1]);
+        const Q b = GetQ(bones[i]);
+        const V p = GetV(bones[i]);
+        const Q o = left ? Q{-b.z, -b.y, -b.x, b.w} : Q{-b.z, b.y, b.x, b.w};
+        const V v = left ? V{-p.z, -p.y, -p.x} : V{-p.z, p.y, p.x};
+        joints[i] = Make(Mul(parentQ, o), placed(parentV, parentQ, v));
+    }
+}
+
 // How closed a finger is, 0 straight to 1 a fist. finger: 1 index, 2 middle, 3 ring, 4 little.
 inline float HandFingerCurl(const Pose joints[kHandJointCount], int finger) {
     using namespace hand_detail;

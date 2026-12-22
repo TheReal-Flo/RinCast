@@ -6,6 +6,8 @@
 *.cmd text eol=crlf
 *.sh text eol=lf
 headset/gradlew text eol=lf
+# Byte for byte the same file as in AXRB, so the two can be compared.
+pc/common/rincast_axrb_bridge.h text eol=lf
 
 *.png binary
 *.jpg binary

@@ -64,6 +64,12 @@ if(CURL_FOUND)
   target_link_libraries(rincast-streamer PRIVATE PkgConfig::CURL)
 endif()
 
+# The AXRB bridge is macOS's (docs/macos-streamer.md), but its socket and tracking file are POSIX,
+# so they are tested here too.
+if(RINCAST_CORE_TESTS)
+  add_subdirectory(${RC_ROOT}/pc/streamer/tests ${CMAKE_BINARY_DIR}/axrb-tests)
+endif()
+
 # The web UI next to the executable, as on Windows.
 add_custom_command(TARGET rincast-streamer POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_directory ${RC_ROOT}/pc/streamer/ui $<TARGET_FILE_DIR:rincast-streamer>/ui
