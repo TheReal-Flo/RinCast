@@ -93,6 +93,31 @@ window() {  # with its title bar; needs Screen Recording for this shell
 }
 # What the user would press. Needs Accessibility for osascript.
 ui() { osascript -e 'tell application "System Events" to tell process "RinCast"' -e "$1" -e 'end tell' 2>&1; }
+# press NAME: the button of that name on the page, the way VoiceOver would.
+press() {
+    osascript - "$1" 2>&1 <<'AS'
+on run argv
+    set wanted to item 1 of argv
+    set seen to {}
+    tell application "System Events" to tell process "RinCast"
+        repeat with e in (get entire contents of window 1)
+            try
+                if role of e is "AXButton" then
+                    set called to {name of e, description of e}
+                    if called contains wanted then
+                        perform action "AXPress" of e
+                        return "pressed " & wanted
+                    end if
+                    set end of seen to (item 1 of called) as text
+                end if
+            end try
+        end repeat
+    end tell
+    set AppleScript's text item delimiters to ", "
+    return "no button " & wanted & ", only: " & (seen as text)
+end run
+AS
+}
 can_click=0
 [[ $(osascript -e 'tell application "System Events" to UI elements enabled' 2>/dev/null) == true ]] && can_click=1
 
@@ -111,13 +136,18 @@ if [[ -n $dmg ]]; then
     window first-launch-window
     if ((can_click)) && [[ ${CI:-} == true ]]; then
         rm -rf /Applications/RinCast.app
-        pressed=$(ui 'click (first UI element of entire contents of window 1 whose name is "Copy to Applications")')
-        note "Copy to Applications: $pressed"
-        check "it copied itself and quit" within 40 stopped
-        check "the copy opened from Applications" within 20 pgrep -f "^/Applications/RinCast.app/Contents/MacOS/RinCast"
-        codesign --verify --deep "/Applications/RinCast.app" && note "the copy's signature is intact"
-        pid=$(pgrep -f "^/Applications/RinCast.app/Contents/MacOS/RinCast" | head -n 1)
-        quit
+        note "$(press "Copy to Applications")"
+        if within 40 stopped; then
+            echo "ok   it copied itself and quit"
+            check "the copy opened from Applications" within 20 pgrep -f "^/Applications/RinCast.app/Contents/MacOS/RinCast"
+            check "the copy's signature is intact" codesign --verify --deep "/Applications/RinCast.app"
+            pid=$(pgrep -f "^/Applications/RinCast.app/Contents/MacOS/RinCast" | head -n 1)
+            sleep 3
+        else
+            check "it copied itself and quit" false
+        fi
+        # Before the image goes: its programs die with it.
+        [[ -z $pid ]] || check "it quits" quit
     else
         note "Copy to Applications isn't tried here"
         check "it quits" quit
@@ -133,6 +163,10 @@ start run "$app" -AppleLanguages '(de)'
 check "the page runs" within 40 is page true
 check "every page has a picture" within 30 is pictures true
 check "Home in German" fresh_home first-launch-german
+if ((can_click)); then
+    note "$(press Ausblenden)"
+    check "the welcome can be dismissed" within 5 is mac.welcome false
+fi
 if ((can_click)); then
     ui 'click (first button of window 1 whose subrole is "AXCloseButton")' >/dev/null
     check "the close button closes the window" within 5 is windowVisible false
@@ -155,6 +189,10 @@ check "the headset brings the window up" within 20 is windowVisible true
 within 30 is pictures true
 check "the approval dialog" fresh_home approval
 window approval-window
+if ((can_click)); then
+    note "$(press "Allow once")"
+    check "Allow once lets it in" within 10 has headset Simulator
+fi
 kill "$sim" 2>/dev/null
 check "it quits" quit
 

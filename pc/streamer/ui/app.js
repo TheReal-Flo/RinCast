@@ -331,8 +331,10 @@ function health() {
 function macIssues(mac) {
   if (!mac) return [];
   const issues = [];
+  // Over once a headset is there.
+  const welcome = mac.welcome && !state.session && !state.pendingApproval;
   // From the disk image it's gone when that is ejected. Elsewhere it works: said once.
-  if (mac.applications === "temporary" || (mac.applications === "elsewhere" && mac.welcome)) {
+  if (mac.applications === "temporary" || (mac.applications === "elsewhere" && welcome)) {
     issues.push({ level: mac.applications === "temporary" ? "warn" : "info", title: t("mac.copy.title"), text: t("mac.copy.text"), action: t("mac.copy.action"), run: copyToApplications });
   }
   if (!mac.screenRecording) {
@@ -341,7 +343,7 @@ function macIssues(mac) {
   if (!mac.accessibility && state.settings.desktopInput) {
     issues.push({ level: "warn", title: t("mac.access.title"), text: t("mac.access.text"), action: t("mac.access.action"), run: () => send({ type: "allowAccessibility" }) });
   }
-  if (mac.welcome && issues.length) {
+  if (welcome && issues.length) {
     issues.push({ level: "welcome", title: t("mac.welcome.title"), text: t("mac.welcome.text"), action: t("banner.dismiss"), run: () => send({ type: "dismissWelcome" }) });
   }
   return issues;
