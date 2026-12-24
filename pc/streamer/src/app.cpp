@@ -281,6 +281,13 @@ json App::StateJson() {
         {"system",
          {{"gpu", m_gpu.name},
           {"os", WindowsVersion()},
+#if defined(_WIN32)
+          {"platform", "windows"},
+#elif defined(__APPLE__)
+          {"platform", "macos"},
+#else
+          {"platform", "linux"},
+#endif
           {"encoder",
            {{"backend", m_caps.backend}, {"h264", m_caps.h264}, {"hevc", m_caps.hevc}, {"av1", m_caps.av1},
             {"hevc10", m_caps.hevc10}}},
@@ -364,7 +371,11 @@ void App::Tick() {
 std::string App::ApplySettingSideEffects(const json& changed) {
     std::string error;
     if (changed.contains("startWithWindows") && !SetStartAtLogin(changed["startWithWindows"].get<bool>())) {
+#ifdef __APPLE__
+        error = "macOS didn't accept this change.";
+#else
         error = "Windows didn't accept this change.";
+#endif
         SettingsStore::Get().Update([](Settings& s) { s.startWithWindows = !s.startWithWindows; });
     }
     if (changed.contains("pcName") || changed.contains("allowRemote") || changed.contains("cloudUrl")) m_cloud.Wake();

@@ -12,9 +12,10 @@ Notable changes to RinCast. Versions follow [Semantic Versioning](https://semver
 
 ### Added
 
-- macOS: `RinCast.app` with a window and a menu bar item, plus a drag-and-drop DMG
-  (`scripts/package-mac-dmg.sh`). First launch asks for Screen Recording and Accessibility.
-  The command-line `rincast-streamer` is unchanged for scripts and CI.
+- macOS: `RinCast.app` with the same window as on Windows and a menu bar item, plus a
+  drag-and-drop DMG (`scripts/package-mac-dmg.sh`). Home says what macOS still needs from you:
+  Screen Recording, Accessibility, and a place in Applications. The command-line
+  `rincast-streamer` is unchanged for scripts and CI.
 - Experimental: VR games that AXRB runs on a Mac stream to the headset, without SteamVR. The
   macOS streamer takes the game's pictures over a local bridge, composites them with Metal,
   encodes them with VideoToolbox and sends head, controller and hand tracking back. The headset

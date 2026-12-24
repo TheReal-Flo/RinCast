@@ -2,6 +2,9 @@
 // other language only lists the keys it translates, and anything missing falls
 // back to English. To add a language, add its code to LANGUAGES and a dictionary
 // below — the selector picks it up on its own.
+//
+// The same page runs on Windows and macOS. Where a text would be wrong on a Mac, "key@mac"
+// next to it takes its place there; "PC" turns into "Mac" by itself (see t()).
 
 export const LANGUAGES = [
   { code: "en", name: "English" },
@@ -50,6 +53,7 @@ const STRINGS = {
     "home.streamingDesktop": "Streaming your desktop",
     "home.connectedTo": "Connected to {name}",
     "home.startingSteamvr": "Starting SteamVR…",
+    "home.startingSteamvr@mac": "Starting VR…",
     "home.blocked": "Can't stream yet",
     "home.choosePc": "Choose {name} on your headset",
     "home.setupQuest": "Set up your Quest",
@@ -115,6 +119,7 @@ const STRINGS = {
     "audio.playOnPc": "Also play on this PC",
     "audio.mic": "Use the headset microphone",
     "audio.switchDefault": "Switch Windows' default devices while connected",
+    "audio.switchDefault@mac": "Switch default devices while connected",
     "audio.setupTitle": "Add Steam's audio devices",
     "audio.setupPackages": "Steam's virtual speakers and microphone come with Steam and are covered by Valve's Steam Subscriber Agreement. Once you accept it, RinCast installs them from your Steam installation.",
     "audio.setupNoSteam": "Steam's audio devices come with Steam, which isn't installed on this PC, or its audio drivers are missing. Once you accept the Steam Subscriber Agreement, RinCast downloads Steam's installer from Valve and starts it. Afterwards, click Check again.",
@@ -150,6 +155,7 @@ const STRINGS = {
     "audio.missingMany": "{names} aren't installed. Install Steam's audio devices on the Audio page.",
     "audio.micHint": "In apps, choose {mic} as the input",
     "audio.micHintNone": "No virtual microphone available. Install Steam's audio devices below",
+    "audio.micHintNone@mac": "Not available on a Mac: macOS has no virtual microphone",
     "audio.using": "Using {list}",
     "audio.usingDefault": "PC sound comes from your default speakers",
 
@@ -166,6 +172,8 @@ const STRINGS = {
     "vr.otherRuntime": "Another app handles OpenXR games right now.",
     "vr.status": "Status",
     "vr.notInstalled": "Not installed",
+    "vr.macStatus": "Not available for macOS",
+    "vr.macNote": "VR games on this Mac run in AXRB. Start one there while your headset is connected, and it opens in the headset.",
     "vr.running": "Running",
     "vr.notRunning": "Not running",
     "vr.driver": "RinCast driver",
@@ -190,6 +198,7 @@ const STRINGS = {
     "general.pc": "This PC",
     "general.name": "Name",
     "general.startWithWindows": "Start with Windows",
+    "general.startWithWindows@mac": "Start at login",
     "general.keepAwake": "Keep the PC awake while streaming",
     "general.screenshotDir": "Screenshots folder",
     "general.screenshotDirNote": "New headset screenshots are saved here",
@@ -200,6 +209,7 @@ const STRINGS = {
     "general.public": "Allow headsets on Public networks",
     "general.publicNoteOpen": "Anyone on those networks can then see this PC and ask to connect",
     "general.publicNoteUnguarded": "Windows' firewall is off on Public networks",
+    "general.publicNoteUnguarded@mac": "Always on: macOS treats every network the same",
     "general.advanced": "Advanced",
     "general.cloudUrl": "Account server",
     "general.cloudUrlNote": "Only change this if you run your own server",
@@ -257,6 +267,7 @@ const STRINGS = {
 
     "stage.uplink": "Head movement to the PC",
     "stage.game": "Game and SteamVR",
+    "stage.game@mac": "Game",
     "stage.encoderWait": "Waiting for the encoder",
     "stage.encode": "Encoding",
     "stage.capture": "Capture and encoding",
@@ -275,6 +286,7 @@ const STRINGS = {
 
     "issue.encoder.title": "This PC can't encode video",
     "issue.encoder.text": "RinCast needs the video encoder of an NVIDIA, AMD or Intel graphics card. Update your graphics driver, then restart RinCast.",
+    "issue.encoder.text@mac": "macOS offers no video encoder right now. Restart the Mac, then open RinCast again.",
     "issue.steamvrMissing.title": "SteamVR isn't installed",
     "issue.steamvrMissing.text": "You need it for VR games, not for the desktop. Get it from Steam.",
     "issue.driver.title": "RinCast isn't in SteamVR yet",
@@ -292,6 +304,18 @@ const STRINGS = {
     "issue.public.title": "Headsets can't connect over a network set as Public",
     "issue.public.text": "Windows has one of this PC's networks set as Public{vpn}. Allow it only if you trust that network.",
     "issue.public.vpn": ", which can be a VPN",
+    "mac.welcome.title": "Welcome to RinCast",
+    "mac.welcome.text": "It brings this Mac's screen, sound and VR games to your headset. Go through the points below first: macOS leaves them to you.",
+    "mac.copy.title": "RinCast isn't in the Applications folder",
+    "mac.copy.text": "Copy it there, so that it stays on this Mac and can start at login.",
+    "mac.copy.action": "Copy to Applications",
+    "mac.copy.failed": "RinCast couldn't be copied to Applications. {error}",
+    "mac.screen.title": "The headset can't see or hear this Mac yet",
+    "mac.screen.text": "Allow Screen Recording for RinCast in System Settings; the sound needs it too. Then quit RinCast and open it again.",
+    "mac.screen.action": "Allow Screen Recording",
+    "mac.access.title": "The headset can't use the mouse and keyboard yet",
+    "mac.access.text": "Allow Accessibility for RinCast in System Settings.",
+    "mac.access.action": "Allow Accessibility",
 
     "encoder.none": "None found. Update your graphics driver.",
     "encoder.mf": "Windows Media Foundation",
@@ -389,6 +413,7 @@ const STRINGS = {
     "home.streamingDesktop": "正在串流桌面",
     "home.connectedTo": "已连接到 {name}",
     "home.startingSteamvr": "正在启动 SteamVR…",
+    "home.startingSteamvr@mac": "正在启动 VR…",
     "home.blocked": "暂时无法串流",
     "home.choosePc": "在头显上选择 {name}",
     "home.setupQuest": "设置你的 Quest",
@@ -454,6 +479,7 @@ const STRINGS = {
     "audio.playOnPc": "同时在这台电脑上播放",
     "audio.mic": "使用头显麦克风",
     "audio.switchDefault": "连接期间切换 Windows 默认设备",
+    "audio.switchDefault@mac": "连接期间切换默认设备",
     "audio.setupTitle": "添加 Steam 音频设备",
     "audio.setupPackages": "Steam 的虚拟扬声器和麦克风随 Steam 提供，受 Valve 的 Steam 订户协议约束。你接受协议后，RinCast 会从你的 Steam 安装中安装它们。",
     "audio.setupNoSteam": "Steam 音频设备随 Steam 提供，但这台电脑没有安装 Steam，或缺少其音频驱动。你接受 Steam 订户协议后，RinCast 会从 Valve 下载并启动 Steam 安装程序。完成后请点击“重新检查”。",
@@ -479,6 +505,7 @@ const STRINGS = {
     "audio.missingMany": "{names} 未安装。请点击下方按钮安装 Steam 音频设备。",
     "audio.micHint": "在应用中,选择 {mic} 作为输入设备",
     "audio.micHintNone": "没有可用的虚拟麦克风。请点击下方按钮安装 Steam 音频设备。",
+    "audio.micHintNone@mac": "Mac 上不可用：macOS 没有虚拟麦克风",
     "audio.using": "正在使用 {list}",
     "audio.usingDefault": "电脑声音来自默认扬声器",
 
@@ -491,6 +518,8 @@ const STRINGS = {
     "vr.otherRuntime": "当前由其他应用处理 OpenXR 游戏。",
     "vr.status": "状态",
     "vr.notInstalled": "未安装",
+    "vr.macStatus": "不支持 macOS",
+    "vr.macNote": "这台 Mac 上的 VR 游戏在 AXRB 中运行。头显连接后在 AXRB 中启动游戏，它会在头显中打开。",
     "vr.running": "运行中",
     "vr.notRunning": "未运行",
     "vr.driver": "RinCast 驱动",
@@ -515,6 +544,7 @@ const STRINGS = {
     "general.pc": "这台电脑",
     "general.name": "名称",
     "general.startWithWindows": "随 Windows 启动",
+    "general.startWithWindows@mac": "登录时启动",
     "general.keepAwake": "串流时保持电脑唤醒",
     "general.screenshotDir": "截图保存文件夹",
     "general.screenshotDirNote": "头显的新截图会保存到这里",
@@ -525,6 +555,7 @@ const STRINGS = {
     "general.public": "允许公用网络上的头显连接",
     "general.publicNoteOpen": "这些网络上的任何人都能看到这台电脑并请求连接",
     "general.publicNoteUnguarded": "Windows 防火墙在公用网络上处于关闭状态",
+    "general.publicNoteUnguarded@mac": "始终开启：macOS 对所有网络一视同仁",
     "general.advanced": "高级",
     "general.cloudUrl": "账户服务器",
     "general.cloudUrlNote": "仅在你运行自己的服务器时才修改",
@@ -582,6 +613,7 @@ const STRINGS = {
 
     "stage.uplink": "头部动作传到电脑",
     "stage.game": "游戏与 SteamVR",
+    "stage.game@mac": "游戏",
     "stage.encoderWait": "等待编码器",
     "stage.encode": "编码",
     "stage.capture": "采集与编码",
@@ -600,6 +632,7 @@ const STRINGS = {
 
     "issue.encoder.title": "这台电脑无法编码视频",
     "issue.encoder.text": "RinCast 需要 NVIDIA、AMD 或 Intel 显卡的视频编码器。更新显卡驱动后重启 RinCast。",
+    "issue.encoder.text@mac": "macOS 目前没有可用的视频编码器。请重启 Mac，然后重新打开 RinCast。",
     "issue.steamvrMissing.title": "未安装 SteamVR",
     "issue.steamvrMissing.text": "玩 VR 游戏需要它,桌面串流不需要。可从 Steam 获取。",
     "issue.driver.title": "RinCast 尚未加入 SteamVR",
@@ -617,6 +650,18 @@ const STRINGS = {
     "issue.public.title": "公用网络上的头显无法连接",
     "issue.public.text": "Windows 已将这台电脑的某个网络设为“公用”{vpn}。仅在你信任该网络时才允许。",
     "issue.public.vpn": "(可能是 VPN)",
+    "mac.welcome.title": "欢迎使用 RinCast",
+    "mac.welcome.text": "它把这台 Mac 的屏幕、声音和 VR 游戏带到你的头显中。请先完成下面几项：macOS 只允许你本人操作。",
+    "mac.copy.title": "RinCast 不在“应用程序”文件夹中",
+    "mac.copy.text": "把它复制到那里，它就会留在这台 Mac 上，并能在登录时启动。",
+    "mac.copy.action": "复制到“应用程序”",
+    "mac.copy.failed": "无法将 RinCast 复制到“应用程序”。{error}",
+    "mac.screen.title": "头显还看不到也听不到这台 Mac",
+    "mac.screen.text": "请在“系统设置”中允许 RinCast 录制屏幕，声音也需要此权限。然后退出并重新打开 RinCast。",
+    "mac.screen.action": "允许屏幕录制",
+    "mac.access.title": "头显还不能使用鼠标和键盘",
+    "mac.access.text": "请在“系统设置”的“辅助功能”中允许 RinCast。",
+    "mac.access.action": "允许辅助功能",
 
     "encoder.none": "未找到。请更新显卡驱动。",
     "encoder.mf": "Windows Media Foundation",
@@ -714,6 +759,7 @@ const STRINGS = {
     "home.streamingDesktop": "正在串流桌面",
     "home.connectedTo": "已連線到 {name}",
     "home.startingSteamvr": "正在啟動 SteamVR…",
+    "home.startingSteamvr@mac": "正在啟動 VR…",
     "home.blocked": "暫時無法串流",
     "home.choosePc": "在頭戴裝置上選擇 {name}",
     "home.setupQuest": "設定你的 Quest",
@@ -779,6 +825,7 @@ const STRINGS = {
     "audio.playOnPc": "同時在這台電腦上播放",
     "audio.mic": "使用頭戴裝置麥克風",
     "audio.switchDefault": "連線期間切換 Windows 預設裝置",
+    "audio.switchDefault@mac": "連線期間切換預設裝置",
     "audio.setupTitle": "新增 Steam 音訊裝置",
     "audio.setupPackages": "Steam 的虛擬喇叭和麥克風隨 Steam 提供，受 Valve 的 Steam 訂戶協議約束。你接受協議後，RinCast 會從你的 Steam 安裝中安裝它們。",
     "audio.setupNoSteam": "Steam 音訊裝置隨 Steam 提供，但這台電腦沒有安裝 Steam，或缺少其音訊驅動程式。你接受 Steam 訂戶協議後，RinCast 會從 Valve 下載並啟動 Steam 安裝程式。完成後請按「重新檢查」。",
@@ -804,6 +851,7 @@ const STRINGS = {
     "audio.missingMany": "{names} 未安裝。請按下方按鈕安裝 Steam 音訊裝置。",
     "audio.micHint": "在應用程式中，選擇 {mic} 作為輸入裝置",
     "audio.micHintNone": "沒有可用的虛擬麥克風。請按下方按鈕安裝 Steam 音訊裝置。",
+    "audio.micHintNone@mac": "Mac 上無法使用：macOS 沒有虛擬麥克風",
     "audio.using": "正在使用 {list}",
     "audio.usingDefault": "電腦聲音來自預設喇叭",
 
@@ -816,6 +864,8 @@ const STRINGS = {
     "vr.otherRuntime": "目前由其他應用程式處理 OpenXR 遊戲。",
     "vr.status": "狀態",
     "vr.notInstalled": "未安裝",
+    "vr.macStatus": "不支援 macOS",
+    "vr.macNote": "這台 Mac 上的 VR 遊戲在 AXRB 中執行。頭戴裝置連線後在 AXRB 中啟動遊戲，它會在頭戴裝置中開啟。",
     "vr.running": "執行中",
     "vr.notRunning": "未執行",
     "vr.driver": "RinCast 驅動程式",
@@ -840,6 +890,7 @@ const STRINGS = {
     "general.pc": "這台電腦",
     "general.name": "名稱",
     "general.startWithWindows": "隨 Windows 啟動",
+    "general.startWithWindows@mac": "登入時啟動",
     "general.keepAwake": "串流時保持電腦喚醒",
     "general.screenshotDir": "截圖儲存資料夾",
     "general.screenshotDirNote": "頭戴裝置的新截圖會儲存到這裡",
@@ -850,6 +901,7 @@ const STRINGS = {
     "general.public": "允許公用網路上的頭戴裝置連線",
     "general.publicNoteOpen": "這些網路上的任何人都能看到這台電腦並要求連線",
     "general.publicNoteUnguarded": "Windows 防火牆在公用網路上處於關閉狀態",
+    "general.publicNoteUnguarded@mac": "一律開啟：macOS 對所有網路一視同仁",
     "general.advanced": "進階",
     "general.cloudUrl": "帳號伺服器",
     "general.cloudUrlNote": "僅在你執行自己的伺服器時才修改",
@@ -907,6 +959,7 @@ const STRINGS = {
 
     "stage.uplink": "頭部動作傳到電腦",
     "stage.game": "遊戲與 SteamVR",
+    "stage.game@mac": "遊戲",
     "stage.encoderWait": "等待編碼器",
     "stage.encode": "編碼",
     "stage.capture": "擷取與編碼",
@@ -925,6 +978,7 @@ const STRINGS = {
 
     "issue.encoder.title": "這台電腦無法編碼影片",
     "issue.encoder.text": "RinCast 需要 NVIDIA、AMD 或 Intel 顯示卡的影片編碼器。更新顯示卡驅動程式後重新啟動 RinCast。",
+    "issue.encoder.text@mac": "macOS 目前沒有可用的視訊編碼器。請重新啟動 Mac，然後再次開啟 RinCast。",
     "issue.steamvrMissing.title": "未安裝 SteamVR",
     "issue.steamvrMissing.text": "玩 VR 遊戲需要它，桌面串流不需要。可從 Steam 取得。",
     "issue.driver.title": "RinCast 尚未加入 SteamVR",
@@ -942,6 +996,18 @@ const STRINGS = {
     "issue.public.title": "公用網路上的頭戴裝置無法連線",
     "issue.public.text": "Windows 已將這台電腦的某個網路設為「公用」{vpn}。僅在你信任該網路時才允許。",
     "issue.public.vpn": "(可能是 VPN)",
+    "mac.welcome.title": "歡迎使用 RinCast",
+    "mac.welcome.text": "它把這台 Mac 的螢幕、聲音和 VR 遊戲帶到你的頭戴裝置中。請先完成下面幾項：macOS 只允許你本人操作。",
+    "mac.copy.title": "RinCast 不在「應用程式」檔案夾中",
+    "mac.copy.text": "把它拷貝到那裡，它就會留在這台 Mac 上，並能在登入時啟動。",
+    "mac.copy.action": "拷貝到「應用程式」",
+    "mac.copy.failed": "無法將 RinCast 拷貝到「應用程式」。{error}",
+    "mac.screen.title": "頭戴裝置還看不到也聽不到這台 Mac",
+    "mac.screen.text": "請在「系統設定」中允許 RinCast 錄製螢幕，聲音也需要此權限。然後結束並重新開啟 RinCast。",
+    "mac.screen.action": "允許螢幕錄製",
+    "mac.access.title": "頭戴裝置還不能使用滑鼠和鍵盤",
+    "mac.access.text": "請在「系統設定」的「輔助使用」中允許 RinCast。",
+    "mac.access.action": "允許輔助使用",
 
     "encoder.none": "未找到。請更新顯示卡驅動程式。",
     "encoder.mf": "Windows Media Foundation",
@@ -1039,6 +1105,7 @@ const STRINGS = {
     "home.streamingDesktop": "Streamet deinen Desktop",
     "home.connectedTo": "Verbunden mit {name}",
     "home.startingSteamvr": "Starte SteamVR…",
+    "home.startingSteamvr@mac": "VR startet…",
     "home.blocked": "Streamen noch nicht möglich",
     "home.choosePc": "Wähle {name} auf deinem Headset",
     "home.setupQuest": "Richte deine Quest ein",
@@ -1104,6 +1171,7 @@ const STRINGS = {
     "audio.playOnPc": "Auch auf diesem PC abspielen",
     "audio.mic": "Headset-Mikrofon verwenden",
     "audio.switchDefault": "Windows-Standardgeräte während der Verbindung wechseln",
+    "audio.switchDefault@mac": "Standardgeräte während der Verbindung wechseln",
     "audio.setupTitle": "Steams Audiogeräte hinzufügen",
     "audio.setupPackages": "Steams virtuelle Lautsprecher und Mikrofon gehören zu Steam und unterliegen Valves Steam-Nutzungsvertrag. Sobald du ihn akzeptierst, installiert RinCast sie aus deiner Steam-Installation.",
     "audio.setupNoSteam": "Steams Audiogeräte gehören zu Steam, das auf diesem PC nicht installiert ist, oder seine Audiotreiber fehlen. Sobald du den Steam-Nutzungsvertrag akzeptierst, lädt RinCast Steams Installer von Valve herunter und startet ihn. Klicke danach auf Erneut prüfen.",
@@ -1129,6 +1197,7 @@ const STRINGS = {
     "audio.missingMany": "{names} ist nicht installiert. Installiere die Steam-Audiogeräte über die Schaltfläche unten.",
     "audio.micHint": "Wähle in Apps {mic} als Eingang",
     "audio.micHintNone": "Kein virtuelles Mikrofon verfügbar. Installiere die Steam-Audiogeräte unten.",
+    "audio.micHintNone@mac": "Auf dem Mac nicht verfügbar: macOS hat kein virtuelles Mikrofon",
     "audio.using": "Verwendet {list}",
     "audio.usingDefault": "PC-Ton kommt aus deinen Standardlautsprechern",
 
@@ -1141,6 +1210,8 @@ const STRINGS = {
     "vr.otherRuntime": "Gerade verarbeitet eine andere App OpenXR-Spiele.",
     "vr.status": "Status",
     "vr.notInstalled": "Nicht installiert",
+    "vr.macStatus": "Für macOS nicht verfügbar",
+    "vr.macNote": "VR-Spiele laufen auf diesem Mac in AXRB. Starte dort eines, während dein Headset verbunden ist, und es öffnet sich im Headset.",
     "vr.running": "Läuft",
     "vr.notRunning": "Läuft nicht",
     "vr.driver": "RinCast-Treiber",
@@ -1165,6 +1236,7 @@ const STRINGS = {
     "general.pc": "Dieser PC",
     "general.name": "Name",
     "general.startWithWindows": "Mit Windows starten",
+    "general.startWithWindows@mac": "Beim Anmelden starten",
     "general.keepAwake": "PC während des Streamings wachhalten",
     "general.screenshotDir": "Screenshot-Ordner",
     "general.screenshotDirNote": "Neue Headset-Screenshots werden hier gespeichert",
@@ -1175,6 +1247,7 @@ const STRINGS = {
     "general.public": "Headsets in öffentlichen Netzwerken erlauben",
     "general.publicNoteOpen": "Jeder in diesen Netzwerken kann diesen PC sehen und um Verbindung bitten",
     "general.publicNoteUnguarded": "Die Windows-Firewall ist in öffentlichen Netzwerken aus",
+    "general.publicNoteUnguarded@mac": "Immer an: macOS behandelt alle Netzwerke gleich",
     "general.advanced": "Erweitert",
     "general.cloudUrl": "Konto-Server",
     "general.cloudUrlNote": "Ändere das nur, wenn du deinen eigenen Server betreibst",
@@ -1232,6 +1305,7 @@ const STRINGS = {
 
     "stage.uplink": "Kopfbewegung zum PC",
     "stage.game": "Spiel und SteamVR",
+    "stage.game@mac": "Spiel",
     "stage.encoderWait": "Warten auf den Encoder",
     "stage.encode": "Kodierung",
     "stage.capture": "Aufnahme und Kodierung",
@@ -1250,6 +1324,7 @@ const STRINGS = {
 
     "issue.encoder.title": "Dieser PC kann kein Video kodieren",
     "issue.encoder.text": "RinCast braucht den Video-Encoder einer NVIDIA-, AMD- oder Intel-Grafikkarte. Aktualisiere deinen Grafiktreiber und starte RinCast neu.",
+    "issue.encoder.text@mac": "macOS bietet gerade keinen Video-Encoder an. Starte den Mac neu und öffne RinCast wieder.",
     "issue.steamvrMissing.title": "SteamVR ist nicht installiert",
     "issue.steamvrMissing.text": "Du brauchst es für VR-Spiele, nicht für den Desktop. Hol es bei Steam.",
     "issue.driver.title": "RinCast ist noch nicht in SteamVR",
@@ -1267,6 +1342,18 @@ const STRINGS = {
     "issue.public.title": "Headsets können sich über ein als „Öffentlich“ eingestuftes Netzwerk nicht verbinden",
     "issue.public.text": "Windows hat eines der Netzwerke dieses PCs als Öffentlich eingestuft{vpn}. Erlaube es nur, wenn du diesem Netzwerk vertraust.",
     "issue.public.vpn": ", das ein VPN sein kann",
+    "mac.welcome.title": "Willkommen bei RinCast",
+    "mac.welcome.text": "Es bringt Bildschirm, Ton und VR-Spiele dieses Macs auf dein Headset. Geh zuerst die Punkte unten durch: macOS überlässt sie dir.",
+    "mac.copy.title": "RinCast liegt nicht im Ordner „Programme“",
+    "mac.copy.text": "Kopiere es dorthin, damit es auf diesem Mac bleibt und beim Anmelden starten kann.",
+    "mac.copy.action": "In Programme kopieren",
+    "mac.copy.failed": "RinCast konnte nicht in den Ordner „Programme“ kopiert werden. {error}",
+    "mac.screen.title": "Das Headset sieht und hört diesen Mac noch nicht",
+    "mac.screen.text": "Erlaube RinCast in den Systemeinstellungen die Bildschirmaufnahme; auch der Ton braucht sie. Beende RinCast danach und öffne es wieder.",
+    "mac.screen.action": "Bildschirmaufnahme erlauben",
+    "mac.access.title": "Das Headset kann Maus und Tastatur noch nicht benutzen",
+    "mac.access.text": "Erlaube RinCast in den Systemeinstellungen die Bedienungshilfen.",
+    "mac.access.action": "Bedienungshilfen erlauben",
 
     "encoder.none": "Keiner gefunden. Aktualisiere deinen Grafiktreiber.",
     "encoder.mf": "Windows Media Foundation",
@@ -1364,6 +1451,7 @@ const STRINGS = {
     "home.streamingDesktop": "Transmitiendo tu escritorio",
     "home.connectedTo": "Conectado a {name}",
     "home.startingSteamvr": "Iniciando SteamVR…",
+    "home.startingSteamvr@mac": "Iniciando VR…",
     "home.blocked": "Aún no se puede transmitir",
     "home.choosePc": "Elige {name} en tu casco",
     "home.setupQuest": "Configura tu Quest",
@@ -1429,6 +1517,7 @@ const STRINGS = {
     "audio.playOnPc": "Reproducir también en este PC",
     "audio.mic": "Usar el micrófono del casco",
     "audio.switchDefault": "Cambiar los dispositivos predeterminados de Windows durante la conexión",
+    "audio.switchDefault@mac": "Cambiar los dispositivos predeterminados durante la conexión",
     "audio.setupTitle": "Añadir los dispositivos de audio de Steam",
     "audio.setupPackages": "Los altavoces y el micrófono virtuales de Steam vienen con Steam y están sujetos al Acuerdo de suscriptor de Steam de Valve. Cuando lo aceptes, RinCast los instalará desde tu instalación de Steam.",
     "audio.setupNoSteam": "Los dispositivos de audio de Steam vienen con Steam, que no está instalado en este PC, o faltan sus controladores de audio. Cuando aceptes el Acuerdo de suscriptor de Steam, RinCast descargará el instalador de Steam desde Valve y lo iniciará. Después, haz clic en Comprobar de nuevo.",
@@ -1454,6 +1543,7 @@ const STRINGS = {
     "audio.missingMany": "{names} no está instalado. Instala los dispositivos de audio de Steam con el botón de abajo.",
     "audio.micHint": "En las apps, elige {mic} como entrada",
     "audio.micHintNone": "No hay micrófono virtual disponible. Instala los dispositivos de audio de Steam abajo.",
+    "audio.micHintNone@mac": "No disponible en un Mac: macOS no tiene micrófono virtual",
     "audio.using": "Usando {list}",
     "audio.usingDefault": "El sonido del PC sale de tus altavoces predeterminados",
 
@@ -1466,6 +1556,8 @@ const STRINGS = {
     "vr.otherRuntime": "Otra app gestiona los juegos OpenXR ahora mismo.",
     "vr.status": "Estado",
     "vr.notInstalled": "No instalado",
+    "vr.macStatus": "No disponible para macOS",
+    "vr.macNote": "Los juegos de VR de este Mac funcionan en AXRB. Inicia uno allí con el casco conectado y se abrirá en el casco.",
     "vr.running": "En ejecución",
     "vr.notRunning": "Sin ejecutar",
     "vr.driver": "Driver de RinCast",
@@ -1490,6 +1582,7 @@ const STRINGS = {
     "general.pc": "Este PC",
     "general.name": "Nombre",
     "general.startWithWindows": "Iniciar con Windows",
+    "general.startWithWindows@mac": "Abrir al iniciar sesión",
     "general.keepAwake": "Mantener el PC despierto durante la transmisión",
     "general.screenshotDir": "Carpeta de capturas",
     "general.screenshotDirNote": "Las nuevas capturas del casco se guardan aquí",
@@ -1500,6 +1593,7 @@ const STRINGS = {
     "general.public": "Permitir cascos en redes públicas",
     "general.publicNoteOpen": "Cualquiera en esas redes puede ver este PC y pedir conectarse",
     "general.publicNoteUnguarded": "El firewall de Windows está apagado en redes públicas",
+    "general.publicNoteUnguarded@mac": "Siempre activado: macOS trata igual todas las redes",
     "general.advanced": "Avanzado",
     "general.cloudUrl": "Servidor de cuentas",
     "general.cloudUrlNote": "Cámbialo solo si ejecutas tu propio servidor",
@@ -1557,6 +1651,7 @@ const STRINGS = {
 
     "stage.uplink": "Movimiento de la cabeza al PC",
     "stage.game": "Juego y SteamVR",
+    "stage.game@mac": "Juego",
     "stage.encoderWait": "Esperando al codificador",
     "stage.encode": "Codificación",
     "stage.capture": "Captura y codificación",
@@ -1575,6 +1670,7 @@ const STRINGS = {
 
     "issue.encoder.title": "Este PC no puede codificar vídeo",
     "issue.encoder.text": "RinCast necesita el codificador de vídeo de una tarjeta gráfica NVIDIA, AMD o Intel. Actualiza tu driver gráfico y reinicia RinCast.",
+    "issue.encoder.text@mac": "macOS no ofrece ahora ningún codificador de vídeo. Reinicia el Mac y vuelve a abrir RinCast.",
     "issue.steamvrMissing.title": "SteamVR no está instalado",
     "issue.steamvrMissing.text": "Lo necesitas para juegos VR, no para el escritorio. Consíguelo en Steam.",
     "issue.driver.title": "RinCast aún no está en SteamVR",
@@ -1592,6 +1688,18 @@ const STRINGS = {
     "issue.public.title": "Los cascos no pueden conectarse por una red marcada como pública",
     "issue.public.text": "Windows tiene una de las redes de este PC marcada como pública{vpn}. Permítelo solo si confías en esa red.",
     "issue.public.vpn": ", que puede ser una VPN",
+    "mac.welcome.title": "Te damos la bienvenida a RinCast",
+    "mac.welcome.text": "Lleva la pantalla, el sonido y los juegos de VR de este Mac a tu casco. Primero repasa los puntos de abajo: macOS los deja en tus manos.",
+    "mac.copy.title": "RinCast no está en la carpeta Aplicaciones",
+    "mac.copy.text": "Cópialo ahí para que se quede en este Mac y pueda abrirse al iniciar sesión.",
+    "mac.copy.action": "Copiar a Aplicaciones",
+    "mac.copy.failed": "No se pudo copiar RinCast a Aplicaciones. {error}",
+    "mac.screen.title": "El casco aún no puede ver ni oír este Mac",
+    "mac.screen.text": "Permite la grabación de pantalla a RinCast en Ajustes del Sistema; el sonido también la necesita. Después, sal de RinCast y vuelve a abrirlo.",
+    "mac.screen.action": "Permitir grabación de pantalla",
+    "mac.access.title": "El casco aún no puede usar el ratón ni el teclado",
+    "mac.access.text": "Permite la accesibilidad a RinCast en Ajustes del Sistema.",
+    "mac.access.action": "Permitir accesibilidad",
 
     "encoder.none": "Ninguno encontrado. Actualiza tu driver gráfico.",
     "encoder.mf": "Windows Media Foundation",
@@ -1689,6 +1797,7 @@ const STRINGS = {
     "home.streamingDesktop": "Diffuse votre bureau",
     "home.connectedTo": "Connecté à {name}",
     "home.startingSteamvr": "Lancement de SteamVR…",
+    "home.startingSteamvr@mac": "Démarrage de la VR…",
     "home.blocked": "Diffusion impossible pour l'instant",
     "home.choosePc": "Choisissez {name} sur votre casque",
     "home.setupQuest": "Configurez votre Quest",
@@ -1754,6 +1863,7 @@ const STRINGS = {
     "audio.playOnPc": "Le jouer aussi sur ce PC",
     "audio.mic": "Utiliser le micro du casque",
     "audio.switchDefault": "Changer les périphériques par défaut de Windows pendant la connexion",
+    "audio.switchDefault@mac": "Changer les périphériques par défaut pendant la connexion",
     "audio.setupTitle": "Ajouter les périphériques audio de Steam",
     "audio.setupPackages": "Les haut-parleurs et le micro virtuels de Steam sont fournis avec Steam et relèvent de l'Accord de souscription Steam de Valve. Une fois que vous l'acceptez, RinCast les installe depuis votre installation de Steam.",
     "audio.setupNoSteam": "Les périphériques audio de Steam sont fournis avec Steam, qui n'est pas installé sur ce PC, ou ses pilotes audio manquent. Une fois l'Accord de souscription Steam accepté, RinCast télécharge l'installateur de Steam depuis Valve et le lance. Cliquez ensuite sur Vérifier à nouveau.",
@@ -1779,6 +1889,7 @@ const STRINGS = {
     "audio.missingMany": "{names} n’est pas installé. Installez les périphériques audio Steam avec le bouton ci-dessous.",
     "audio.micHint": "Dans les applis, choisissez {mic} comme entrée",
     "audio.micHintNone": "Aucun micro virtuel disponible. Installez les périphériques audio Steam ci-dessous.",
+    "audio.micHintNone@mac": "Indisponible sur un Mac : macOS n'a pas de microphone virtuel",
     "audio.using": "Utilise {list}",
     "audio.usingDefault": "Le son du PC sort de vos haut-parleurs par défaut",
 
@@ -1791,6 +1902,8 @@ const STRINGS = {
     "vr.otherRuntime": "Une autre appli gère les jeux OpenXR pour l'instant.",
     "vr.status": "Statut",
     "vr.notInstalled": "Non installé",
+    "vr.macStatus": "Indisponible pour macOS",
+    "vr.macNote": "Sur ce Mac, les jeux VR tournent dans AXRB. Lancez-en un pendant que votre casque est connecté : il s'ouvre dans le casque.",
     "vr.running": "En cours",
     "vr.notRunning": "À l'arrêt",
     "vr.driver": "Pilote RinCast",
@@ -1815,6 +1928,7 @@ const STRINGS = {
     "general.pc": "Ce PC",
     "general.name": "Nom",
     "general.startWithWindows": "Lancer avec Windows",
+    "general.startWithWindows@mac": "Lancer à l'ouverture de session",
     "general.keepAwake": "Garder le PC éveillé pendant la diffusion",
     "general.screenshotDir": "Dossier des captures",
     "general.screenshotDirNote": "Les nouvelles captures du casque sont enregistrées ici",
@@ -1825,6 +1939,7 @@ const STRINGS = {
     "general.public": "Autoriser les casques sur les réseaux publics",
     "general.publicNoteOpen": "N'importe qui sur ces réseaux peut voir ce PC et demander à se connecter",
     "general.publicNoteUnguarded": "Le pare-feu Windows est désactivé sur les réseaux publics",
+    "general.publicNoteUnguarded@mac": "Toujours activé : macOS traite tous les réseaux de la même façon",
     "general.advanced": "Avancé",
     "general.cloudUrl": "Serveur de comptes",
     "general.cloudUrlNote": "Ne changez ceci que si vous exploitez votre propre serveur",
@@ -1882,6 +1997,7 @@ const STRINGS = {
 
     "stage.uplink": "Mouvement de tête vers le PC",
     "stage.game": "Jeu et SteamVR",
+    "stage.game@mac": "Jeu",
     "stage.encoderWait": "Attente de l'encodeur",
     "stage.encode": "Encodage",
     "stage.capture": "Capture et encodage",
@@ -1900,6 +2016,7 @@ const STRINGS = {
 
     "issue.encoder.title": "Ce PC ne peut pas encoder de vidéo",
     "issue.encoder.text": "RinCast a besoin de l'encodeur vidéo d'une carte graphique NVIDIA, AMD ou Intel. Mettez à jour votre pilote graphique, puis redémarrez RinCast.",
+    "issue.encoder.text@mac": "macOS ne propose aucun encodeur vidéo pour le moment. Redémarrez le Mac, puis rouvrez RinCast.",
     "issue.steamvrMissing.title": "SteamVR n'est pas installé",
     "issue.steamvrMissing.text": "Vous en avez besoin pour les jeux VR, pas pour le bureau. Obtenez-le sur Steam.",
     "issue.driver.title": "RinCast n'est pas encore dans SteamVR",
@@ -1917,6 +2034,18 @@ const STRINGS = {
     "issue.public.title": "Les casques ne peuvent pas se connecter via un réseau marqué comme public",
     "issue.public.text": "Windows a marqué comme public l'un des réseaux de ce PC{vpn}. Ne l'autorisez que si vous faites confiance à ce réseau.",
     "issue.public.vpn": ", qui peut être un VPN",
+    "mac.welcome.title": "Bienvenue dans RinCast",
+    "mac.welcome.text": "Il envoie l'écran, le son et les jeux VR de ce Mac vers votre casque. Réglez d'abord les points ci-dessous : macOS vous en laisse le choix.",
+    "mac.copy.title": "RinCast n'est pas dans le dossier Applications",
+    "mac.copy.text": "Copiez-le à cet endroit pour qu'il reste sur ce Mac et puisse se lancer à l'ouverture de session.",
+    "mac.copy.action": "Copier dans Applications",
+    "mac.copy.failed": "RinCast n'a pas pu être copié dans Applications. {error}",
+    "mac.screen.title": "Le casque ne peut pas encore voir ni entendre ce Mac",
+    "mac.screen.text": "Autorisez l'enregistrement de l'écran pour RinCast dans Réglages Système ; le son en a aussi besoin. Quittez ensuite RinCast et rouvrez-le.",
+    "mac.screen.action": "Autoriser l'enregistrement",
+    "mac.access.title": "Le casque ne peut pas encore utiliser la souris et le clavier",
+    "mac.access.text": "Autorisez RinCast sous Accessibilité dans Réglages Système.",
+    "mac.access.action": "Autoriser l'accessibilité",
 
     "encoder.none": "Aucun trouvé. Mettez à jour votre pilote graphique.",
     "encoder.mf": "Windows Media Foundation",
@@ -2014,6 +2143,7 @@ const STRINGS = {
     "home.streamingDesktop": "デスクトップをストリーミング中",
     "home.connectedTo": "{name} に接続中",
     "home.startingSteamvr": "SteamVR を起動中…",
+    "home.startingSteamvr@mac": "VR を起動しています…",
     "home.blocked": "まだストリーミングできません",
     "home.choosePc": "ヘッドセットで {name} を選択してください",
     "home.setupQuest": "Quest をセットアップしましょう",
@@ -2079,6 +2209,7 @@ const STRINGS = {
     "audio.playOnPc": "この PC でも再生",
     "audio.mic": "ヘッドセットのマイクを使用",
     "audio.switchDefault": "接続中は Windows の既定のデバイスを切り替える",
+    "audio.switchDefault@mac": "接続中は既定のデバイスを切り替える",
     "audio.setupTitle": "Steam のオーディオデバイスを追加",
     "audio.setupPackages": "Steam の仮想スピーカーとマイクは Steam に含まれ、Valve の Steam 利用規約が適用されます。同意すると、RinCast がお使いの Steam からインストールします。",
     "audio.setupNoSteam": "Steam のオーディオデバイスは Steam に含まれますが、この PC には Steam がインストールされていないか、オーディオドライバーがありません。Steam 利用規約に同意すると、RinCast が Valve から Steam のインストーラーをダウンロードして起動します。その後「再確認」をクリックしてください。",
@@ -2104,6 +2235,7 @@ const STRINGS = {
     "audio.missingMany": "{names} がインストールされていません。下のボタンで Steam のオーディオデバイスをインストールしてください。",
     "audio.micHint": "アプリで {mic} を入力として選択してください",
     "audio.micHintNone": "仮想マイクがありません。下のボタンで Steam のオーディオデバイスをインストールしてください。",
+    "audio.micHintNone@mac": "Mac では使えません: macOS には仮想マイクがありません",
     "audio.using": "{list} を使用中",
     "audio.usingDefault": "PC のサウンドは既定のスピーカーから出力されます",
 
@@ -2116,6 +2248,8 @@ const STRINGS = {
     "vr.otherRuntime": "現在は別のアプリが OpenXR ゲームを処理しています。",
     "vr.status": "状態",
     "vr.notInstalled": "未インストール",
+    "vr.macStatus": "macOS では利用できません",
+    "vr.macNote": "この Mac の VR ゲームは AXRB で動作します。ヘッドセットの接続中に AXRB で起動すると、ヘッドセットで開きます。",
     "vr.running": "実行中",
     "vr.notRunning": "停止中",
     "vr.driver": "RinCast ドライバー",
@@ -2140,6 +2274,7 @@ const STRINGS = {
     "general.pc": "この PC",
     "general.name": "名前",
     "general.startWithWindows": "Windows で自動起動",
+    "general.startWithWindows@mac": "ログイン時に起動",
     "general.keepAwake": "ストリーミング中は PC をスリープさせない",
     "general.screenshotDir": "スクショ保存フォルダ",
     "general.screenshotDirNote": "ヘッドセットの新しいスクリーンショットはここに保存されます",
@@ -2150,6 +2285,7 @@ const STRINGS = {
     "general.public": "パブリック ネットワークのヘッドセットを許可",
     "general.publicNoteOpen": "これらのネットワーク上の誰でもこの PC を表示し、接続を要求できます",
     "general.publicNoteUnguarded": "パブリック ネットワークで Windows ファイアウォールが無効です",
+    "general.publicNoteUnguarded@mac": "常にオン: macOS はすべてのネットワークを同じように扱います",
     "general.advanced": "詳細",
     "general.cloudUrl": "アカウントサーバー",
     "general.cloudUrlNote": "独自のサーバーを運用している場合のみ変更してください",
@@ -2207,6 +2343,7 @@ const STRINGS = {
 
     "stage.uplink": "頭の動き→PC",
     "stage.game": "ゲームと SteamVR",
+    "stage.game@mac": "ゲーム",
     "stage.encoderWait": "エンコーダーの待ち時間",
     "stage.encode": "エンコード",
     "stage.capture": "キャプチャとエンコード",
@@ -2225,6 +2362,7 @@ const STRINGS = {
 
     "issue.encoder.title": "この PC は動画をエンコードできません",
     "issue.encoder.text": "RinCast には NVIDIA、AMD、Intel 製グラフィックスカードの動画エンコーダーが必要です。グラフィックスドライバーを更新してから RinCast を再起動してください。",
+    "issue.encoder.text@mac": "macOS で利用できる動画エンコーダーがありません。Mac を再起動してから RinCast を開き直してください。",
     "issue.steamvrMissing.title": "SteamVR がインストールされていません",
     "issue.steamvrMissing.text": "VR ゲームに必要です(デスクトップには不要)。Steam から入手してください。",
     "issue.driver.title": "RinCast がまだ SteamVR に追加されていません",
@@ -2242,6 +2380,18 @@ const STRINGS = {
     "issue.public.title": "「パブリック」に設定されたネットワークではヘッドセットが接続できません",
     "issue.public.text": "この PC のネットワークの 1 つがパブリックに設定されています{vpn}。信頼できるネットワークの場合のみ許可してください。",
     "issue.public.vpn": "(VPN の可能性あり)",
+    "mac.welcome.title": "RinCast へようこそ",
+    "mac.welcome.text": "この Mac の画面、サウンド、VR ゲームをヘッドセットに届けます。まず下の項目を設定してください。macOS ではご本人の操作が必要です。",
+    "mac.copy.title": "RinCast が「アプリケーション」フォルダーにありません",
+    "mac.copy.text": "そこへコピーすると、この Mac に残り、ログイン時に起動できます。",
+    "mac.copy.action": "アプリケーションにコピー",
+    "mac.copy.failed": "RinCast を「アプリケーション」にコピーできませんでした。{error}",
+    "mac.screen.title": "ヘッドセットはまだこの Mac の画面と音を受け取れません",
+    "mac.screen.text": "システム設定で RinCast の画面収録を許可してください。サウンドにも必要です。その後、RinCast を終了して開き直してください。",
+    "mac.screen.action": "画面収録を許可",
+    "mac.access.title": "ヘッドセットはまだマウスとキーボードを使えません",
+    "mac.access.text": "システム設定のアクセシビリティで RinCast を許可してください。",
+    "mac.access.action": "アクセシビリティを許可",
 
     "encoder.none": "見つかりません。グラフィックスドライバーを更新してください。",
     "encoder.mf": "Windows Media Foundation",
@@ -2358,11 +2508,24 @@ export function getLanguageChoice() { return choice; }
 // For Intl (dates): the resolved language always is a valid BCP 47 tag.
 export function locale() { return current; }
 
+// ---------------------------------------------------------------- platform
+let onMac = false;
+
+// The streamer's state says what it runs on. Returns whether the texts change with it.
+export function setPlatform(platform) {
+  const before = onMac;
+  onMac = platform === "macos";
+  return onMac !== before;
+}
+
 // ---------------------------------------------------------------- lookup
 // t("key", { name }) replaces {name} placeholders. Unknown keys return the key
 // itself, so a typo is visible instead of silently empty.
 export function t(key, params) {
-  let s = STRINGS[current]?.[key] ?? STRINGS.en[key] ?? key;
+  const forMac = onMac ? STRINGS[current]?.[`${key}@mac`] ?? STRINGS.en[`${key}@mac`] : undefined;
+  let s = forMac ?? STRINGS[current]?.[key] ?? STRINGS.en[key] ?? key;
+  // Before the placeholders: a name with "PC" in it stays as it is.
+  if (onMac) s = s.replace(/\bPC(s?)\b/g, "Mac$1");
   if (params) for (const [k, v] of Object.entries(params)) s = s.replaceAll(`{${k}}`, String(v));
   return s;
 }

@@ -21,7 +21,7 @@
 ## PC side
 
 ### Streamer (`pc/streamer`)
-- **UI.** WebView2 with a Mica backdrop and a tray icon, single instance. The page is in `ui/`. It talks to `App` through JSON `postMessage` (`getState`, `setSettings`, `approve`, `signIn`, …). Open `ui/index.html?demo=connected` in a browser to see a mock of the UI.
+- **UI.** WebView2 with a Mica backdrop and a tray icon, single instance. The page is in `ui/`. It talks to `App` through JSON `postMessage` (`getState`, `setSettings`, `approve`, `signIn`, …). Open `ui/index.html?demo=connected` in a browser to see a mock of the UI (`?demo=mac` and `?demo=macconnected` for macOS). On macOS, `RinCast.app` shows the same files in a WKWebView; see [pc/mac/README.md](../pc/mac/README.md#the-window).
 - **Capture** (`capture/`). Uses one `IDXGIOutputDuplication` per monitor and composites the cursor on the GPU. If a monitor is asleep, it wakes it (`input::WakeDisplays`) before duplicating.
 - **Encode** (`encode/`). A shader converts BT.709 limited-range RGB to NV12 (8-bit) or P010 (10-bit). The encoder backends are:
   - **NVENC** (SDK 13.1, loaded at runtime) supports H.264, HEVC and AV1 on RTX 40 and newer.

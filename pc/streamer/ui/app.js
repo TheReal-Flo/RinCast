@@ -1,8 +1,9 @@
-// RinCast Streamer UI. Talks to the native app through WebView2 messaging;
-// outside WebView2 (design preview) a small mock backend is used.
+// RinCast Streamer UI. Talks to the native app through WebView2 messaging, which RinCast.app
+// provides on macOS too (pc/mac/ui/webview-bridge.js); in a plain browser (design preview) a
+// small mock backend is used.
 // Strings live in i18n.js; static HTML text carries data-i18n attributes.
 
-import { LANGUAGES, applyI18n, detectLanguage, getLanguage, getLanguageChoice, initLanguage, locale, setLanguage, t } from "./i18n.js";
+import { LANGUAGES, applyI18n, detectLanguage, getLanguage, getLanguageChoice, initLanguage, locale, setLanguage, setPlatform, t } from "./i18n.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -46,6 +47,7 @@ if (native) native.addEventListener("message", (e) => receive(typeof e.data === 
 // ---------------------------------------------------------------- state and notices
 let state = null;
 const history = [];
+const onMac = () => state?.system.platform === "macos";
 
 function toast(text) {
   const el = $("#toast");
@@ -81,7 +83,11 @@ listeners.push((msg) => {
   switch (msg.type) {
     case "state":
       state = msg;
-      renderAll();
+      if (setPlatform(msg.system.platform)) {
+        document.documentElement.dataset.platform = msg.system.platform;  // for app.css
+        applyI18n();
+        refreshForLanguage();
+      } else renderAll();
       break;
     case "stats":
       if (state) state.session = msg.session;
@@ -187,7 +193,10 @@ function commitSetting(el) {
   request({ type: "setSettings", settings: { [key]: value } }).then((r) => {
     if (r.ok === false || !r.settings) {
       settingError(el, r.error || t("err.save"));
-      if (state) bindSettings(true);  // back to what actually applies, even under the cursor
+      if (state) {
+        bindSettings(true);  // back to what actually applies, even under the cursor
+        renderDependents();
+      }
       return;
     }
     if (state) state.settings = r.settings;
@@ -278,13 +287,15 @@ function health() {
   if (!sys.encoder.backend || !(sys.encoder.hevc || sys.encoder.av1 || sys.encoder.h264)) {
     issues.push({ level: "blocked", title: t("issue.encoder.title"), text: t("issue.encoder.text") });
   }
-  if (!sys.steamvr.installed) {
+  if (onMac()) {
+    issues.push(...macIssues(sys.mac));
+  } else if (!sys.steamvr.installed) {
     issues.push({ level: "info", title: t("issue.steamvrMissing.title"), text: t("issue.steamvrMissing.text") });
   } else if (!sys.steamvr.driverRegistered) {
     issues.push({ level: "warn", title: t("issue.driver.title"), text: t("issue.driver.text"), action: t("vr.register"), run: registerDriver });
   }
   const a = sys.audioDriver;
-  if (state.settings.streamAudio && state.settings.micPassthrough && !a.active?.speaker && !a.active?.microphone && state.settings.audioDevices !== "system") {
+  if (!onMac() && state.settings.streamAudio && state.settings.micPassthrough && !a.active?.speaker && !a.active?.microphone && state.settings.audioDevices !== "system") {
     issues.push({ level: "warn", title: t("issue.audio.title"), text: t("issue.audio.text") });
   }
   const c = state.cloud;
@@ -310,9 +321,35 @@ function health() {
   }
   const trouble = state.session && streamTrouble(state.session);
   if (trouble) issues.push(trouble);
-  const rank = { blocked: 0, warn: 1, info: 2 };
+  const rank = { welcome: -1, blocked: 0, warn: 1, info: 2 };
   issues.sort((a, b) => rank[a.level] - rank[b.level]);
   return { issues, blocked: issues.some((i) => i.level === "blocked") };
+}
+
+// What macOS leaves to the user: where the app is, and two permissions. The welcome explains
+// them the first time, until it's dismissed or nothing is left to do.
+function macIssues(mac) {
+  if (!mac) return [];
+  const issues = [];
+  // From the disk image it's gone when that is ejected. Elsewhere it works: said once.
+  if (mac.applications === "temporary" || (mac.applications === "elsewhere" && mac.welcome)) {
+    issues.push({ level: mac.applications === "temporary" ? "warn" : "info", title: t("mac.copy.title"), text: t("mac.copy.text"), action: t("mac.copy.action"), run: copyToApplications });
+  }
+  if (!mac.screenRecording) {
+    issues.push({ level: "warn", title: t("mac.screen.title"), text: t("mac.screen.text"), action: t("mac.screen.action"), run: () => send({ type: "allowScreenRecording" }) });
+  }
+  if (!mac.accessibility && state.settings.desktopInput) {
+    issues.push({ level: "warn", title: t("mac.access.title"), text: t("mac.access.text"), action: t("mac.access.action"), run: () => send({ type: "allowAccessibility" }) });
+  }
+  if (mac.welcome && issues.length) {
+    issues.push({ level: "welcome", title: t("mac.welcome.title"), text: t("mac.welcome.text"), action: t("banner.dismiss"), run: () => send({ type: "dismissWelcome" }) });
+  }
+  return issues;
+}
+// The copy opens by itself and this one quits: only a failure gets an answer.
+async function copyToApplications() {
+  const r = await request({ type: "copyToApplications" }, 120000);
+  if (!r.ok) showError(t("mac.copy.failed", { error: r.error || "" }));
 }
 
 // ---------------------------------------------------------------- home
@@ -337,7 +374,7 @@ function setFacts(list, rows) {
 function encoderText() {
   const enc = state.system.encoder;
   if (!enc.backend) return t("encoder.none");
-  const backend = { nvenc: "NVIDIA", amf: "AMD", mf: t("encoder.mf") }[enc.backend] || enc.backend;
+  const backend = { nvenc: "NVIDIA", amf: "AMD", mf: t("encoder.mf"), videotoolbox: "Apple VideoToolbox" }[enc.backend] || enc.backend;
   return `${backend}: ${[enc.h264 && "H.264", enc.hevc && "HEVC", enc.av1 && "AV1"].filter(Boolean).join(t("misc.listSep"))}`;
 }
 
@@ -419,7 +456,7 @@ function renderIssues(issues) {
   list.replaceChildren(...issues.map((i) => {
     const li = document.createElement("li");
     li.className = i.level;
-    li.innerHTML = `<div>${i.level === "info" ? ICONS.info : ICONS.warn}<b>${esc(i.title)}</b><p>${esc(i.text)}</p></div>`;
+    li.innerHTML = `<div>${["info", "welcome"].includes(i.level) ? ICONS.info : ICONS.warn}<b>${esc(i.title)}</b><p>${esc(i.text)}</p></div>`;
     if (i.action) li.append(button(i.action, "", i.run));
     return li;
   }));
@@ -630,6 +667,14 @@ function renderDependents() {
   setOff($("#twoPassRow"), !tunable);
   setOff($("#playOnPcRow"), !state.settings.streamAudio);
   setOff($("#micRow"), state.settings.audioDevices === "system");
+  if (onMac()) {
+    // macOS keeps playing the sound itself and has no virtual devices to switch to: these show
+    // what happens there, whatever the setting says.
+    for (const [row, happens] of [["#playOnPcRow", true], ["#micRow", false], ["#switchDefaultRow", false]]) {
+      setOff($(row), true);
+      $("input", $(row)).checked = happens;
+    }
+  }
 }
 
 // Steam's devices come with Steam, under Valve's terms: the user accepts those here
@@ -687,7 +732,7 @@ function renderAudio() {
   const supported = steam.supported !== false;
   const packages = !!steam.packages;
   const accepted = $("#acceptSteamTerms").checked;
-  $("#steamAudioSetup").hidden = !missingSteam;
+  $("#steamAudioSetup").hidden = !missingSteam || onMac();  // Steam has none for macOS
   $("#steamAudioIntro").textContent = !supported ? t("audio.installUnsupported") :
     packages ? t("audio.setupPackages") : t("audio.setupNoSteam");
   $("#acceptSteamTerms").closest("label").hidden = !supported;
@@ -706,8 +751,8 @@ function renderAudio() {
     rows.unshift(row(a.microphone && a.microphoneFeed, AUDIO_SETS.rincast.mic, active.microphone === "rincast"));
     rows.unshift(row(a.speaker, AUDIO_SETS.rincast.speaker, active.speaker === "rincast"));
   }
-  // Only what's missing needs saying.
-  const missing = rows.filter((r) => r[2] === "no").map((r) => r[0]);
+  // Only what's missing needs saying, and only where it can be had.
+  const missing = onMac() ? [] : rows.filter((r) => r[2] === "no").map((r) => r[0]);
   $("#audioMissing").textContent = missing.length
     ? t(missing.length > 1 ? "audio.missingMany" : "audio.missingOne", { names: missing.join(t("misc.and")) })
     : "";
@@ -774,7 +819,7 @@ function renderVr() {
   $$("#runtimeSeg input").forEach((b) => { b.checked = (b.value === "rincast" && sys.openxr.rincastActive) || (b.value === "steamvr" && sys.openxr.steamvrActive); });
   $("#runtimeRow").hidden = sys.openxr.rincastAvailable === false;
   $("#runtimeNote").textContent = sys.openxr.rincastActive || sys.openxr.steamvrActive ? "" : t("vr.otherRuntime");
-  setFacts($("#vrFacts"), [
+  setFacts($("#vrFacts"), onMac() ? [[t("vr.status"), t("vr.macStatus")]] : [
     [t("vr.status"), !sys.steamvr.installed ? t("vr.notInstalled") : sys.steamvr.running ? t("vr.running") : t("vr.notRunning"), sys.steamvr.installed ? "" : "no"],
     sys.steamvr.installed && [t("vr.driver"), sys.steamvr.driverRegistered ? t("vr.added") : t("vr.notAdded"), sys.steamvr.driverRegistered ? "" : "no"],
   ]);
@@ -782,6 +827,9 @@ function renderVr() {
   $("#launchSteamVR").hidden = !sys.steamvr.installed || sys.steamvr.running;
   $("#restartSteamVR").hidden = !sys.steamvr.running;
   $("#getSteamVR").hidden = sys.steamvr.installed;
+  // SteamVR isn't made for macOS: VR games come from AXRB there.
+  for (const part of ["#steamvrButtons", "#autoRegisterRow", "#controllerModeRow"]) $(part).hidden = onMac();
+  $("#macVrNote").hidden = !onMac();
 }
 $$("#runtimeSeg input").forEach((b) => b.addEventListener("change", async () => {
   toast(t("toast.acceptPrompt"));
@@ -947,25 +995,38 @@ request({ type: "getState" });
 // ---------------------------------------------------------------- design-preview mock
 function mock(msg) {
   const demo = new URLSearchParams(location.search).get("demo") || "connected";
-  const none = demo === "firstrun" || demo === "problem" || demo === "signedout";
-  if (demo === "firstrun") localStorage.removeItem("connectedBefore");
+  const mac = demo === "mac" || demo === "macconnected";
+  const none = demo === "firstrun" || demo === "problem" || demo === "signedout" || demo === "mac";
+  if (demo === "firstrun" || demo === "mac") localStorage.removeItem("connectedBefore");
   const audio = { speaker: false, microphone: false, microphoneFeed: false, steam: { speaker: !(demo === "problem"), microphone: !(demo === "problem") }, active: demo === "problem" ? {} : { speaker: "steam", microphone: "steam" } };
   const base = mock.base ||= {
     type: "state", version: "1.0.0", downloadUrl: "https://rincast.com/#download", downloadSite: "rincast.com",
-    settings: { pcName: "Studio PC", codec: "auto", tenBit: false, vrBitrateMbps: 200, desktopBitrateMbps: 40, adaptiveBitrate: true, fecPercent: 5, foveatedEncoding: true, adaptiveQuantization: true, twoPassEncoding: false, desktopMaxHeight: 0, streamAudio: true, playOnPcToo: false, micPassthrough: true, switchDefaultAudio: true, audioDevices: "auto", autoRegisterSteamVrDriver: true, requireApproval: true, desktopInput: true, startWithWindows: true, preventSleep: true, cloudUrl: "https://rincast.com", allowRemote: true,
+    settings: { pcName: mac ? "MacBook Pro" : "Studio PC", codec: "auto", tenBit: false, vrBitrateMbps: 200, desktopBitrateMbps: 40, adaptiveBitrate: true, fecPercent: 5, foveatedEncoding: true, adaptiveQuantization: true, twoPassEncoding: false, desktopMaxHeight: 0, streamAudio: true, playOnPcToo: false, micPassthrough: true, switchDefaultAudio: true, audioDevices: "auto", autoRegisterSteamVrDriver: true, requireApproval: true, desktopInput: true, startWithWindows: true, preventSleep: true, cloudUrl: "https://rincast.com", allowRemote: true,
       trustedDevices: none ? [] : [{ id: "q3", name: "Quest 3", model: "Meta Quest 3", lastSeen: Date.now() / 1000 }] },
-    cloud: demo === "signedout" || demo === "firstrun" ? { signedIn: false } : { signedIn: true, userName: "Sam", email: "sam@example.com", status: demo === "problem" ? "error" : "online", error: demo === "problem" ? "The server didn't answer." : "", allowRemote: true },
+    cloud: demo === "signedout" || demo === "firstrun" || demo === "mac" ? { signedIn: false } : { signedIn: true, userName: "Sam", email: "sam@example.com", status: demo === "problem" ? "error" : "online", error: demo === "problem" ? "The server didn't answer." : "", allowRemote: true },
     system: { gpu: demo === "problem" ? "Microsoft Basic Display Adapter" : "NVIDIA GeForce RTX 5070 Ti", port: 38711, addresses: ["192.168.1.20"], vpnAddresses: demo === "vpn" ? [{ name: "Tailscale", address: "100.101.102.103" }] : [], firewall: { otherNetworksOpen: demo !== "problem", publicInUse: demo === "public", publicAllowed: false, publicUnguarded: false }, encoder: demo === "problem" ? {} : { backend: "nvenc", h264: true, hevc: true, av1: true, hevc10: true },
       steamvr: { installed: true, running: false, driverRegistered: demo !== "problem" }, openxr: { rincastAvailable: false, rincastActive: false, steamvrActive: true },
       audioDriver: audio },
-    session: demo === "connected" || demo === "lowbandwidth" ? { deviceName: "Quest 3", model: "Meta Quest 3", address: "192.168.1.42", remote: demo === "lowbandwidth", connectedSeconds: 1460, rttMs: demo === "lowbandwidth" ? 42.6 : 3.4, vrState: "running", vrApp: "Half-Life: Alyx",
+    session: demo === "connected" || demo === "lowbandwidth" || demo === "macconnected" ? { deviceName: "Quest 3", model: "Meta Quest 3", address: "192.168.1.42", remote: demo === "lowbandwidth", connectedSeconds: 1460, rttMs: demo === "lowbandwidth" ? 42.6 : 3.4, vrState: "running", vrApp: "Half-Life: Alyx",
       headsetBitrateMbps: 0, headsetCodec: "auto", vr: { fps: demo === "lowbandwidth" ? 45 : 90, encodeMs: 3.1, mbps: demo === "lowbandwidth" ? 7 : 182, codec: "HEVC", eyeWidth: 1536, eyeHeight: 1632, refreshRate: 90, latencyMs: demo === "lowbandwidth" ? 96 : 38 }, desktop: [],
       client: { latencyStages: demo === "lowbandwidth" ? { uplink: 21.3, game: 12.1, encoderWait: 0.7, encode: 4.4, downlink: 41.8, decode: 4.6, nextFrame: 3.1, compositor: 8 } : { uplink: 1.7, game: 11.4, encoderWait: 0.6, encode: 4.1, downlink: 5.3, decode: 4.2, nextFrame: 2.9, compositor: 7.8 } } } : null,
     screenshots: [{ name: "Screenshot_2026.11.11-12.00.00.jpg", path: "" }, { name: "Screenshot_2026.11.11-11.59.30.jpg", path: "" }],
     pendingApproval: demo === "approval" ? { deviceId: "x", deviceName: "Quest 3", model: "Meta Quest 3", address: "192.168.1.42" } : null,
   };
+  if (mac && !mock.mac) {
+    // What the Mac's streamer answers instead (StateJson, and RCMacApp.mm for system.mac).
+    mock.mac = true;
+    Object.assign(base.system, {
+      platform: "macos", gpu: "Apple M4 Pro", encoder: { backend: "videotoolbox", h264: true, hevc: true, av1: false, hevc10: true },
+      steamvr: { installed: false, running: false, driverRegistered: false }, openxr: { rincastAvailable: false, rincastActive: false, steamvrActive: false },
+      firewall: { otherNetworksOpen: true, publicInUse: false, publicAllowed: true, publicUnguarded: true, usbAdapter: "", usbOpen: true },
+      audioDriver: { speaker: false, microphone: false, microphoneFeed: false, steam: { speaker: false, microphone: false, packages: false, supported: false }, active: { speaker: "", microphone: "" } },
+      mac: { screenRecording: demo !== "mac", accessibility: demo !== "mac", applications: demo === "mac" ? "temporary" : "yes", welcome: demo === "mac" },
+    });
+  }
   setTimeout(() => {
     if (msg.type === "getState") receive({ ...base, requestId: msg.requestId });
+    else if (msg.type === "dismissWelcome") { base.system.mac.welcome = false; receive(base); }
     else if (msg.type === "setSettings") { Object.assign(base.settings, msg.settings); receive({ type: "reply", requestId: msg.requestId, ok: true, settings: base.settings }); }
     else if (msg.requestId) receive({ type: "reply", requestId: msg.requestId, ok: true, settings: base.settings });
   }, 30);

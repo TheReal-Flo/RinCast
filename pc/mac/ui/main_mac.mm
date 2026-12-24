@@ -1,6 +1,7 @@
 // RinCast.app entry: a regular AppKit app (Dock icon + window + menu bar item).
 // Closing the window hides it; Quit from the menu or Dock stops the streamer.
 #import <Cocoa/Cocoa.h>
+#include <signal.h>
 
 #include <cstdio>
 #include <cstring>
@@ -18,6 +19,7 @@ int main(int argc, char** argv) {
                 return 0;
             }
         }
+        signal(SIGPIPE, SIG_IGN);  // a connection that closes is an error to handle, not the end
         NSApplication* app = [NSApplication sharedApplication];
         RCAppDelegate* delegate = [RCAppDelegate new];
         app.delegate = delegate;

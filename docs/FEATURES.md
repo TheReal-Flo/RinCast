@@ -72,4 +72,4 @@ RinCast covers much of the same ground as Virtual Desktop; the tables below list
 | 3D model environments, video player, recording | ✗ |
 
 ## PC streamer app
-✅ Tray app with a WebView2 UI and Mica backdrop. It shows connection state and live statistics, and has settings for video, audio and VR. It also handles trusted devices, connection approval, account sign-in and approving headset codes, and start with Windows.
+✅ Tray app with a WebView2 UI and Mica backdrop. It shows connection state and live statistics, and has settings for video, audio and VR. It also handles trusted devices, connection approval, account sign-in and approving headset codes, and start with Windows. On macOS, `RinCast.app` has the same window and a menu bar item.

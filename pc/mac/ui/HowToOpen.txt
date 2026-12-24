@@ -16,8 +16,8 @@ If macOS still blocks it:
 or, in Terminal:
   xattr -dr com.apple.quarantine /Applications/RinCast.app
 
-Permissions RinCast asks for on first launch
---------------------------------------------
+Permissions RinCast needs (its Home page has a button for the first two)
+-----------------------------------------------------------------------
 - Screen Recording: so a headset can see this Mac's displays.
 - Accessibility: so the headset's controllers can move the pointer and type.
 - Local Network (macOS 15 and later): so the headset can find this Mac.

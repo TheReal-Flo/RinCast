@@ -64,15 +64,38 @@ xattr -d com.apple.quarantine rincast-streamer
 
 ### Permissions
 
-On first launch the app explains and asks for:
+As long as one is missing, **Home** says so, with a button that takes you there:
 
 1. **Screen Recording** (System Settings > Privacy & Security > Screen Recording), to capture the
    displays. Start RinCast again after allowing it.
 2. **Accessibility** (System Settings > Privacy & Security > Accessibility), for the headset's
    mouse and keyboard.
 
-The app remembers that setup ran (`~/Library/Application Support/RinCast/macos-setup.json`).
+The first launch also has a welcome there. Dismissing it is remembered in
+`~/Library/Application Support/RinCast/macos-setup.json`. Opened from the disk image, Home offers to
+copy the app to Applications.
+
 Nothing from Homebrew is required: the bundle links only macOS frameworks and `libcurl`.
+
+### The window
+
+It's the Windows streamer's: the web page in [`pc/streamer/ui`](../streamer/ui), the same files, which
+the build copies to `RinCast.app/Contents/Resources/ui`. `RCWebUi.mm` shows them in a WKWebView and
+`webview-bridge.js` gives the page the `window.chrome.webview` it knows from WebView2. Change the page
+there for both. Where a Mac differs, the page asks `onMac()`, and a text gets a `"key@mac"` entry in
+`i18n.js`.
+
+What the page asks for goes to the same `App::HandleUiMessage` as on Windows. `RCMacApp.mm` answers only
+what is macOS's own: `allowScreenRecording`, `allowAccessibility`, `copyToApplications` and
+`dismissWelcome`. What a Mac doesn't have is switched off or left out:
+
+| On the page | On a Mac |
+|---|---|
+| SteamVR: start, restart, add the driver, controller compatibility | Left out. SteamVR isn't made for macOS; VR games come from AXRB |
+| Audio: Steam's devices, switching default devices, headset microphone | Off. macOS has no virtual devices for them |
+| Audio: also play on this Mac | Always on. macOS keeps playing the sound itself |
+| Streaming: sharper center, adaptive quantization, two-pass encoding | Off, as on a PC without an NVIDIA or AMD encoder |
+| General: Public networks, and the firewall and USB cable notices | Always on, and no notices. macOS asks about incoming connections itself |
 
 ## Building
 

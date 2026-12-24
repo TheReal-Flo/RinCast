@@ -45,7 +45,7 @@ set(RC_UI ${CMAKE_CURRENT_LIST_DIR}/ui)
 configure_file("${RC_UI}/Info.plist" "${CMAKE_CURRENT_BINARY_DIR}/generated/Info.plist" @ONLY)
 
 # Everything the CLI streamer and RinCast.app share. The two front ends differ:
-# main_terminal.cpp for scripts/CI, the AppKit UI for the .app bundle.
+# main_terminal.cpp for scripts/CI, pc/mac/ui with the shared web UI for the .app bundle.
 set(RINCAST_STREAMER_CORE
   ${RC_SRC}/app.cpp
   ${RC_SRC}/settings.cpp
@@ -115,10 +115,25 @@ if(RINCAST_MAC_APP)
     ${RC_APP_ICON} ${RC_APP_ICON_PNG} ${RC_MENU_ICON} ${RC_MENU_ICON2}
     PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 
+  # The window's web UI: the files Windows and Linux put next to the executable, as they are, in
+  # Contents/Resources/ui. A changed file is copied again without relinking the app.
+  set(RC_WEB_UI ${RC_ROOT}/pc/streamer/ui)
+  set(RC_WEB_BRIDGE ${RC_UI}/webview-bridge.js)
+  set_source_files_properties(${RC_WEB_BRIDGE} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+  file(GLOB_RECURSE RC_WEB_FILES CONFIGURE_DEPENDS ${RC_WEB_UI}/*)
+  foreach(file IN LISTS RC_WEB_FILES)
+    file(RELATIVE_PATH folder ${RC_WEB_UI} ${file})
+    get_filename_component(folder "${folder}" DIRECTORY)
+    string(REGEX REPLACE "/$" "" place "Resources/ui/${folder}")
+    set_source_files_properties(${file} PROPERTIES MACOSX_PACKAGE_LOCATION "${place}")
+  endforeach()
+
   add_executable(RinCast MACOSX_BUNDLE
     ${RINCAST_STREAMER_CORE}
     ${RC_UI}/main_mac.mm
     ${RC_UI}/RCMacApp.mm
+    ${RC_UI}/RCWebUi.mm
+    ${RC_WEB_BRIDGE} ${RC_WEB_FILES}
     ${RC_APP_ICON} ${RC_APP_ICON_PNG} ${RC_MENU_ICON} ${RC_MENU_ICON2})
   target_include_directories(RinCast PRIVATE
     ${RC_SRC} ${RC_ROOT}/pc/common ${RC_TP} ${CMAKE_CURRENT_BINARY_DIR}/generated ${RC_UI})
@@ -127,7 +142,7 @@ if(RINCAST_MAC_APP)
     $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>
     -Wall -Wno-unused-parameter)
   target_link_libraries(RinCast PRIVATE
-    rincast-core Threads::Threads CURL::libcurl ${RINCAST_MAC_FRAMEWORKS})
+    rincast-core Threads::Threads CURL::libcurl ${RINCAST_MAC_FRAMEWORKS} "-framework WebKit")
   set_target_properties(RinCast PROPERTIES
     OUTPUT_NAME RinCast
     MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_BINARY_DIR}/generated/Info.plist"

@@ -291,7 +291,10 @@ Streaming VR games from AXRB, and testing that without AXRB or a headset, is in
 certificate is needed to build it. See [pc/mac/README.md](../pc/mac/README.md) for the
 Gatekeeper first-open step and the Screen Recording / Accessibility consents the user
 grants at runtime. The GitHub Actions workflow `macos-dmg.yml` builds the DMG on a
-macOS runner and uploads it as an artifact; it does not publish a release.
+macOS runner and uploads it as an artifact; it does not publish a release. It then runs
+`scripts/test-mac-app.sh`, which opens the packaged app, has `headset-sim` and `axrb-sim` stream
+through it, and uploads pictures of the window as `RinCast-macos-screenshots`. The script also
+runs on your own Mac: `scripts/test-mac-app.sh --dmg dist/RinCast-<version>-macos-universal.dmg`.
 
 ## Installing on a PC
 

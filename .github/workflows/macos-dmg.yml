@@ -30,3 +30,14 @@ jobs:
           path: dist/RinCast-*-macos-*.dmg
           if-no-files-found: error
           retention-days: 14
+      # Opens the packaged app, lets a simulated headset stream a simulated game, and takes pictures.
+      - name: Run RinCast.app
+        timeout-minutes: 12
+        run: bash scripts/test-mac-app.sh --dmg dist/RinCast-*-macos-*.dmg
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: RinCast-macos-screenshots
+          path: dist/screenshots
+          if-no-files-found: ignore
+          retention-days: 14

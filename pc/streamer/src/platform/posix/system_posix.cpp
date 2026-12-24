@@ -18,8 +18,16 @@ namespace rcs {
 namespace firewall {
 
 // Nothing to open: Linux distributions ship with incoming traffic allowed (ufw or firewalld,
-// where on, are the user's to set), and macOS asks the user itself the first time.
-Status Query(const std::wstring&) { return {}; }
+// where on, are the user's to set), and macOS asks the user itself the first time. macOS also
+// knows no Public networks: headsets get in on every one, and there's nothing to choose.
+Status Query(const std::wstring&) {
+    Status status;
+#ifdef __APPLE__
+    status.publicAllowed = true;
+    status.publicUnguarded = true;
+#endif
+    return status;
+}
 bool Set(const std::wstring&, bool) { return true; }
 bool AllowUsbAdapter(const std::wstring&, const std::string&) { return true; }
 

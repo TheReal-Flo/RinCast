@@ -122,7 +122,7 @@
           <label class="check"><input type="checkbox" data-setting="streamAudio"><span data-i18n="audio.stream">Play PC sound in the headset</span></label>
           <label class="check" id="playOnPcRow"><input type="checkbox" data-setting="playOnPcToo"><span data-i18n="audio.playOnPc">Also play on this PC</span></label>
           <label class="check" id="micRow"><input type="checkbox" data-setting="micPassthrough"><span data-i18n="audio.mic">Use the headset microphone</span><small id="micHint"></small></label>
-          <label class="check"><input type="checkbox" data-setting="switchDefaultAudio"><span data-i18n="audio.switchDefault">Switch Windows' default devices while connected</span></label>
+          <label class="check" id="switchDefaultRow"><input type="checkbox" data-setting="switchDefaultAudio"><span data-i18n="audio.switchDefault">Switch Windows' default devices while connected</span></label>
         </div>
         <div>
           <h2 id="l-audio-dev" data-i18n="audio.devices">Audio devices</h2>
@@ -153,19 +153,22 @@
     <section class="page" data-page="vr" aria-labelledby="h-vr">
       <h1 id="h-vr" tabindex="-1" data-i18n="nav.vr">SteamVR</h1>
       <dl class="facts tight" id="vrFacts"></dl>
-      <div class="btns spaced">
+      <p class="note" id="macVrNote" data-i18n="vr.macNote" hidden></p>
+      <div class="btns spaced" id="steamvrButtons">
         <button class="btn" id="launchSteamVR" data-i18n="vr.start">Start SteamVR</button>
         <button class="btn" id="restartSteamVR" data-i18n="vr.restart">Restart SteamVR</button>
         <button class="btn" id="registerDriver" data-i18n="vr.register">Add RinCast to SteamVR</button>
         <button class="btn primary" id="getSteamVR" data-i18n="vr.get">Get SteamVR</button>
       </div>
-      <label class="check spaced"><input type="checkbox" data-setting="autoRegisterSteamVrDriver"><span data-i18n="vr.autoRegister">Add RinCast to SteamVR automatically</span></label>
-      <h2 id="controllerModeLabel" data-i18n="vr.controllerMode">Controller compatibility</h2>
-      <div class="options inline" role="radiogroup" aria-labelledby="controllerModeLabel" aria-describedby="controllerModeHint">
-        <label><input type="radio" name="controllerMode" data-setting="controllerMode" value="native"><span data-i18n="vr.controllerNative">Native controllers</span></label>
-        <label><input type="radio" name="controllerMode" data-setting="controllerMode" value="touch"><span data-i18n="vr.controllerTouch">Oculus Touch</span></label>
+      <label class="check spaced" id="autoRegisterRow"><input type="checkbox" data-setting="autoRegisterSteamVrDriver"><span data-i18n="vr.autoRegister">Add RinCast to SteamVR automatically</span></label>
+      <div id="controllerModeRow">
+        <h2 id="controllerModeLabel" data-i18n="vr.controllerMode">Controller compatibility</h2>
+        <div class="options inline" role="radiogroup" aria-labelledby="controllerModeLabel" aria-describedby="controllerModeHint">
+          <label><input type="radio" name="controllerMode" data-setting="controllerMode" value="native"><span data-i18n="vr.controllerNative">Native controllers</span></label>
+          <label><input type="radio" name="controllerMode" data-setting="controllerMode" value="touch"><span data-i18n="vr.controllerTouch">Oculus Touch</span></label>
+        </div>
+        <p class="note" id="controllerModeHint" data-i18n="vr.controllerModeHint">Uses the controller profiles reported by your headset. Choose Oculus Touch only for games that need compatibility mode. After changing this, restart SteamVR.</p>
       </div>
-      <p class="note" id="controllerModeHint" data-i18n="vr.controllerModeHint">Uses the controller profiles reported by your headset. Choose Oculus Touch only for games that need compatibility mode. After changing this, restart SteamVR.</p>
       <div id="runtimeRow">
         <h2 id="runtimeLabel" data-i18n="vr.runtime">OpenXR games run through</h2>
         <div class="options inline" id="runtimeSeg" role="radiogroup" aria-labelledby="runtimeLabel" aria-describedby="runtimeNote">
