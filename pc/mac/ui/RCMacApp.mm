@@ -262,6 +262,9 @@ NSImage* LoadBundleImage(NSString* name) {
     }
     const std::string type = m.value("type", "");
     if (type == "approval") {
+#ifndef NDEBUG
+        // For automated tests, in debug builds only: an approved headset sees the screen and has the
+        // mouse and keyboard, so in a release only the user can allow one.
         const char* autoApprove = std::getenv("RINCAST_AUTO_APPROVE");
         if (autoApprove && *autoApprove) {
             const bool remember = std::strcmp(autoApprove, "once") != 0;
@@ -270,6 +273,7 @@ NSImage* LoadBundleImage(NSString* name) {
             [self appendLogLine:[NSString stringWithFormat:@"Auto-approved %@.", JString(m, "deviceName", @"headset")]];
             return;
         }
+#endif
         self.pendingDeviceId = JString(m, "deviceId");
         self.approvalLabel.stringValue =
             [NSString stringWithFormat:@"%@ (%@) at %@ wants to connect.",
@@ -318,7 +322,7 @@ NSImage* LoadBundleImage(NSString* name) {
     // Remember that setup ran. Missing TCC grants stay visible on the main window;
     // the welcome sheet only returns when the app is still running from the DMG.
     if (done && !needCopy) return YES;
-    [self showSetupWindowCopy:needCopy || !done permissions:needPerms];
+    [self showSetupWindowCopy:![self runningFromApplications] permissions:needPerms];
     return YES;
 }
 
@@ -331,6 +335,7 @@ NSImage* LoadBundleImage(NSString* name) {
     self.setupWindow.title = @"Set up RinCast";
     self.setupWindow.delegate = self;
     self.setupWindow.restorable = NO;
+    self.setupWindow.releasedWhenClosed = NO;  // the property owns it; closing would release it once more
     self.setupWindow.backgroundColor = RCBg();
     self.setupWindow.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
     [self.setupWindow center];
@@ -407,19 +412,35 @@ NSImage* LoadBundleImage(NSString* name) {
     NSString* destDir = @"/Applications";
     if (![[NSFileManager defaultManager] isWritableFileAtPath:destDir])
         destDir = [NSHomeDirectory() stringByAppendingPathComponent:@"Applications"];
-    [[NSFileManager defaultManager] createDirectoryAtPath:destDir withIntermediateDirectories:YES attributes:nil error:nil];
+    NSFileManager* files = [NSFileManager defaultManager];
+    [files createDirectoryAtPath:destDir withIntermediateDirectories:YES attributes:nil error:nil];
     NSString* dest = [destDir stringByAppendingPathComponent:@"RinCast.app"];
+    if ([src.stringByStandardizingPath isEqualToString:dest.stringByStandardizingPath]) return;  // it is this one
+    // The copy is complete before it takes the place of an older one: if it fails, that one stays.
+    NSString* fresh = [destDir stringByAppendingPathComponent:@".RinCast-copy.app"];
+    [files removeItemAtPath:fresh error:nil];  // of a copy that was interrupted
     NSError* err = nil;
-    if ([[NSFileManager defaultManager] fileExistsAtPath:dest])
-        [[NSFileManager defaultManager] removeItemAtPath:dest error:&err];
-    if (![[NSFileManager defaultManager] copyItemAtPath:src toPath:dest error:&err]) {
+    BOOL copied = [files copyItemAtPath:src toPath:fresh error:&err];
+    if (copied && [files fileExistsAtPath:dest])
+        copied = [files replaceItemAtURL:[NSURL fileURLWithPath:dest]
+                           withItemAtURL:[NSURL fileURLWithPath:fresh]
+                          backupItemName:nil
+                                 options:0
+                        resultingItemURL:nil
+                                   error:&err];
+    else if (copied)
+        copied = [files moveItemAtPath:fresh toPath:dest error:&err];
+    if (!copied) {
         [self alert:@"Could not copy RinCast" text:err.localizedDescription ?: @"Unknown error"];
         return;
     }
     json setup = LoadSetup();
     setup["copiedToApplications"] = true;
     SaveSetup(setup);
-    NSTask* task = [NSTask launchedTaskWithLaunchPath:@"/usr/bin/open" arguments:@[ dest ]];
+    // Once this one has quit: two can't use the streamer's port.
+    NSString* wait = @"while /bin/kill -0 \"$1\" 2>/dev/null; do /bin/sleep 0.2; done; exec /usr/bin/open \"$2\"";
+    NSString* pid = [NSString stringWithFormat:@"%d", NSProcessInfo.processInfo.processIdentifier];
+    NSTask* task = [NSTask launchedTaskWithLaunchPath:@"/bin/sh" arguments:@[ @"-c", wait, @"sh", pid, dest ]];
     (void)task;
     self.quitting = YES;
     [NSApp terminate:nil];

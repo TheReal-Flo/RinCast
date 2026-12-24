@@ -146,9 +146,13 @@ void App::Shutdown() {
     timeEndPeriod(1);
 #endif
     RC_LOGI("RinCast Streamer stopped");
+#ifdef __APPLE__
+    // RinCast.app can start again after this, with a new log. Elsewhere the program ends here, and
+    // what still runs may log until it does.
     rc::SetLogSink(nullptr);
     std::lock_guard lock(g_logFileMutex);
     if (g_logFile.is_open()) g_logFile.close();
+#endif
 }
 
 void App::RunAsync(std::function<void()> fn) {
