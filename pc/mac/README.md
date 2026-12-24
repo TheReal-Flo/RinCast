@@ -33,8 +33,12 @@ cd RinCast
 ./rincast-streamer
 ```
 
-There's no window yet: the streamer runs in Terminal, and when a new headset wants to connect it
-asks there:
+The usual download is `RinCast-<version>-macos-universal.dmg`: drag `RinCast.app` onto
+Applications, then open it. The app shows a window and a menu bar item, so Terminal is not
+needed. Closing the window leaves streaming running; **Quit RinCast** in the menu bar stops it.
+
+The zip is still there for scripts. `./rincast-streamer` runs in Terminal, and when a new
+headset wants to connect it asks there:
 
 ```
 Quest 3 (Meta Quest 3) at 192.168.1.42 wants to connect. Allow? [y = always, o = once, n = no]
@@ -43,8 +47,16 @@ Quest 3 (Meta Quest 3) at 192.168.1.42 wants to connect. Allow? [y = always, o =
 Headsets you allow with `y` connect without asking next time. Settings and keys are in
 `~/Library/Application Support/RinCast`.
 
-The binary is **not code-signed or notarised** (that needs a paid Apple Developer ID). Browsers
-mark downloads as quarantined, so macOS may refuse to start it until you clear that once:
+`RinCast.app` is **ad-hoc signed** (`codesign -s -`) and **not notarised** (that needs a paid
+Apple Developer ID). After dragging it to Applications, Control-click the app and choose **Open**
+the first time, or use **System Settings > Privacy & Security > Open Anyway**. If macOS still
+blocks a quarantined copy:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/RinCast.app
+```
+
+The zip's `rincast-streamer` is a plain binary. Clear quarantine the same way:
 
 ```bash
 xattr -d com.apple.quarantine rincast-streamer
@@ -52,12 +64,15 @@ xattr -d com.apple.quarantine rincast-streamer
 
 ### Permissions
 
-On the first run macOS asks for two permissions, for Terminal (or whatever runs the streamer):
+On first launch the app explains and asks for:
 
 1. **Screen Recording** (System Settings > Privacy & Security > Screen Recording), to capture the
-   displays. Start the streamer again after allowing it.
+   displays. Start RinCast again after allowing it.
 2. **Accessibility** (System Settings > Privacy & Security > Accessibility), for the headset's
    mouse and keyboard.
+
+The app remembers that setup ran (`~/Library/Application Support/RinCast/macos-setup.json`).
+Nothing from Homebrew is required: the bundle links only macOS frameworks and `libcurl`.
 
 ## Building
 
@@ -67,6 +82,7 @@ Requirements: macOS 12.3 or later (13 for sound), the Xcode Command Line Tools
 ```bash
 scripts/build-mac.sh              # universal binary, bridge tests + dist/RinCast-<version>-macos-universal.zip
 scripts/build-mac.sh --test       # also runs the shared core tests
+scripts/package-mac-dmg.sh        # RinCast.app + dist/RinCast-<version>-macos-universal.dmg
 ```
 
 or with CMake directly:
@@ -86,4 +102,5 @@ can't grant the Screen Recording and Accessibility consents. On a normal Mac `--
 
 1. The Mac and the headset on the same network (5 or 6 GHz Wi-Fi works best).
 2. Open RinCast on the headset (on a Quest: under *Unknown Sources*). The Mac shows up in its list.
-3. Select it, and allow the headset in the streamer's Terminal window.
+3. Select it, and allow the headset in the RinCast window (or in Terminal if you started
+   `rincast-streamer`).

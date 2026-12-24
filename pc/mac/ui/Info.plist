@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>RinCast</string>
+	<key>CFBundleExecutable</key>
+	<string>RinCast</string>
+	<key>CFBundleIconFile</key>
+	<string>RinCast</string>
+	<key>CFBundleIdentifier</key>
+	<string>app.rincast.streamer</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>RinCast</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>@RINCAST_VERSION@</string>
+	<key>CFBundleVersion</key>
+	<string>@RINCAST_VERSION@</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.utilities</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>12.3</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSQuitAlwaysKeepsWindows</key>
+	<false/>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSScreenCaptureUsageDescription</key>
+	<string>RinCast captures this Mac's displays so a headset can see them.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>RinCast finds headsets on the local network and streams to them.</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>MIT License. See LICENSE in the source repository.</string>
+</dict>
+</plist>

@@ -39,8 +39,14 @@ file(READ "${_metal_params}" RINCAST_METAL_PARAMS)
 file(READ "${_metal_kernel}" RINCAST_METAL_KERNEL)
 configure_file("${RC_MAC}/vr_composite_metal.h.in" "${CMAKE_CURRENT_BINARY_DIR}/generated/vr_composite_metal.h" @ONLY)
 
-add_executable(rincast-streamer
-  # Shared with Windows and Linux
+file(READ "${RC_ROOT}/VERSION" RINCAST_VERSION)
+string(STRIP "${RINCAST_VERSION}" RINCAST_VERSION)
+set(RC_UI ${CMAKE_CURRENT_LIST_DIR}/ui)
+configure_file("${RC_UI}/Info.plist" "${CMAKE_CURRENT_BINARY_DIR}/generated/Info.plist" @ONLY)
+
+# Everything the CLI streamer and RinCast.app share. The two front ends differ:
+# main_terminal.cpp for scripts/CI, the AppKit UI for the .app bundle.
+set(RINCAST_STREAMER_CORE
   ${RC_SRC}/app.cpp
   ${RC_SRC}/settings.cpp
   ${RC_SRC}/util_common.cpp
@@ -53,13 +59,10 @@ add_executable(rincast-streamer
   ${RC_SRC}/vr/vr_bridge_host.cpp
   ${RC_SRC}/cloud/cloud_client.cpp
   ${RC_SRC}/games/game_library.cpp
-  # Linux and macOS
-  ${RC_POSIX}/main_terminal.cpp
   ${RC_POSIX}/util_posix.cpp
   ${RC_POSIX}/http_curl.cpp
   ${RC_POSIX}/system_posix.cpp
   ${RC_POSIX}/audio_devices_none.cpp
-  # VR from AXRB
   ${RC_SRC}/vr/axrb/axrb_wire.cpp
   ${RC_SRC}/vr/axrb/axrb_session.cpp
   ${RC_SRC}/vr/axrb/axrb_tracking.cpp
@@ -67,7 +70,6 @@ add_executable(rincast-streamer
   ${RC_MAC}/axrb_surfaces_mac.mm
   ${RC_MAC}/metal_compositor.mm
   ${RC_MAC}/vr_stream_mac.mm
-  # macOS
   ${RC_MAC}/util_mac.mm
   ${RC_MAC}/gpu_mac.mm
   ${RC_MAC}/monitors_mac.mm
@@ -76,17 +78,8 @@ add_executable(rincast-streamer
   ${RC_MAC}/input_mac.mm
   ${RC_MAC}/audio_mac.mm
 )
-target_include_directories(rincast-streamer PRIVATE
-  ${RC_SRC} ${RC_ROOT}/pc/common ${RC_TP} ${CMAKE_CURRENT_BINARY_DIR}/generated)
-target_compile_definitions(rincast-streamer PRIVATE RINCAST_HAVE_CURL=1 RINCAST_AXRB_BRIDGE=1)
-target_compile_options(rincast-streamer PRIVATE
-  $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>
-  -Wall -Wno-unused-parameter
-)
-target_link_libraries(rincast-streamer PRIVATE
-  rincast-core
-  Threads::Threads
-  CURL::libcurl
+
+set(RINCAST_MAC_FRAMEWORKS
   "-framework AppKit"
   "-framework ApplicationServices"
   "-framework Carbon"
@@ -100,6 +93,52 @@ target_link_libraries(rincast-streamer PRIVATE
   "-framework ScreenCaptureKit"
   "-framework VideoToolbox"
 )
+
+add_executable(rincast-streamer ${RINCAST_STREAMER_CORE} ${RC_POSIX}/main_terminal.cpp)
+target_include_directories(rincast-streamer PRIVATE
+  ${RC_SRC} ${RC_ROOT}/pc/common ${RC_TP} ${CMAKE_CURRENT_BINARY_DIR}/generated)
+target_compile_definitions(rincast-streamer PRIVATE RINCAST_HAVE_CURL=1 RINCAST_AXRB_BRIDGE=1)
+target_compile_options(rincast-streamer PRIVATE
+  $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>
+  -Wall -Wno-unused-parameter
+)
+target_link_libraries(rincast-streamer PRIVATE
+  rincast-core Threads::Threads CURL::libcurl ${RINCAST_MAC_FRAMEWORKS})
+
+option(RINCAST_MAC_APP "Build RinCast.app (window + menu bar item)" ON)
+if(RINCAST_MAC_APP)
+  set(RC_APP_ICON ${RC_UI}/RinCast.icns)
+  set(RC_APP_ICON_PNG ${RC_UI}/AppIcon-512.png)
+  set(RC_MENU_ICON ${RC_UI}/MenuBarIcon.png)
+  set(RC_MENU_ICON2 ${RC_UI}/MenuBarIcon@2x.png)
+  set_source_files_properties(
+    ${RC_APP_ICON} ${RC_APP_ICON_PNG} ${RC_MENU_ICON} ${RC_MENU_ICON2}
+    PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+
+  add_executable(RinCast MACOSX_BUNDLE
+    ${RINCAST_STREAMER_CORE}
+    ${RC_UI}/main_mac.mm
+    ${RC_UI}/RCMacApp.mm
+    ${RC_APP_ICON} ${RC_APP_ICON_PNG} ${RC_MENU_ICON} ${RC_MENU_ICON2})
+  target_include_directories(RinCast PRIVATE
+    ${RC_SRC} ${RC_ROOT}/pc/common ${RC_TP} ${CMAKE_CURRENT_BINARY_DIR}/generated ${RC_UI})
+  target_compile_definitions(RinCast PRIVATE RINCAST_HAVE_CURL=1 RINCAST_AXRB_BRIDGE=1)
+  target_compile_options(RinCast PRIVATE
+    $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>
+    -Wall -Wno-unused-parameter)
+  target_link_libraries(RinCast PRIVATE
+    rincast-core Threads::Threads CURL::libcurl ${RINCAST_MAC_FRAMEWORKS})
+  set_target_properties(RinCast PROPERTIES
+    OUTPUT_NAME RinCast
+    MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_BINARY_DIR}/generated/Info.plist"
+    MACOSX_BUNDLE_BUNDLE_NAME RinCast
+    MACOSX_BUNDLE_GUI_IDENTIFIER app.rincast.streamer
+    MACOSX_BUNDLE_ICON_FILE RinCast
+    MACOSX_BUNDLE_SHORT_VERSION_STRING "${RINCAST_VERSION}"
+    MACOSX_BUNDLE_BUNDLE_VERSION "${RINCAST_VERSION}"
+    MACOSX_BUNDLE_COPYRIGHT "MIT License")
+  add_dependencies(RinCast rincast-streamer)
+endif()
 
 if(RINCAST_CORE_TESTS)
   add_subdirectory(${RC_ROOT}/pc/streamer/tests ${CMAKE_BINARY_DIR}/axrb-tests)

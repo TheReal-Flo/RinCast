@@ -259,11 +259,13 @@ deployable image.
 ## macOS streamer
 
 `scripts/build-mac.sh` builds `pc/mac/` into `build-mac/`, runs the tests of the AXRB bridge and packs
-the release zip:
+the release zip. `scripts/package-mac-dmg.sh` builds `RinCast.app`, ad-hoc signs it and writes the
+drag-and-drop DMG:
 
 ```sh
 scripts/build-mac.sh               # build + bridge tests + zip
 scripts/build-mac.sh --test        # also runs the shared core tests
+scripts/package-mac-dmg.sh         # RinCast.app + DMG
 ```
 
 CI and the release workflow call it without `--test`: hosted runners drop IPv6
@@ -285,9 +287,11 @@ cmake --build --preset arm64
 Streaming VR games from AXRB, and testing that without AXRB or a headset, is in
 [macos-streamer.md](macos-streamer.md).
 
-The binary isn't code-signed or notarised: no Apple Developer certificate is needed
-to build it. See [pc/mac/README.md](../pc/mac/README.md) for the Gatekeeper workaround and
-the Screen Recording / Accessibility consents the user grants at runtime.
+`RinCast.app` is ad-hoc signed (`codesign -s -`) and not notarised: no Apple Developer
+certificate is needed to build it. See [pc/mac/README.md](../pc/mac/README.md) for the
+Gatekeeper first-open step and the Screen Recording / Accessibility consents the user
+grants at runtime. The GitHub Actions workflow `macos-dmg.yml` builds the DMG on a
+macOS runner and uploads it as an artifact; it does not publish a release.
 
 ## Installing on a PC
 

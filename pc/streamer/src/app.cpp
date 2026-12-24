@@ -67,7 +67,12 @@ bool App::Init() {
     const auto logPath = DataDir() / L"logs" / L"streamer.log";
     // Keep one previous log.
     std::filesystem::rename(logPath, DataDir() / L"logs" / L"streamer.previous.log", ec);
-    g_logFile.open(logPath, std::ios::out | std::ios::trunc);
+    {
+        std::lock_guard lock(g_logFileMutex);
+        if (g_logFile.is_open()) g_logFile.close();
+        g_logFile.clear();
+        g_logFile.open(logPath, std::ios::out | std::ios::trunc);
+    }
     rc::SetLogSink(FileLogSink);
     RC_LOGI("RinCast Streamer %s starting on %s", Version().c_str(), WindowsVersion().c_str());
 
@@ -141,6 +146,9 @@ void App::Shutdown() {
     timeEndPeriod(1);
 #endif
     RC_LOGI("RinCast Streamer stopped");
+    rc::SetLogSink(nullptr);
+    std::lock_guard lock(g_logFileMutex);
+    if (g_logFile.is_open()) g_logFile.close();
 }
 
 void App::RunAsync(std::function<void()> fn) {

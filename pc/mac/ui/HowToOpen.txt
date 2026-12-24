@@ -1,0 +1,29 @@
+How to open RinCast on a Mac
+============================
+
+RinCast.app is ad-hoc signed (codesign -s -). It is not notarised, because
+that needs a paid Apple Developer ID. macOS Gatekeeper may refuse the first
+open of a downloaded copy.
+
+First open
+----------
+1. Drag RinCast.app onto Applications.
+2. In Applications, Control-click (or right-click) RinCast and choose Open.
+3. Confirm Open in the dialog. After that, a normal double-click works.
+
+If macOS still blocks it:
+  System Settings > Privacy & Security > Open Anyway
+or, in Terminal:
+  xattr -dr com.apple.quarantine /Applications/RinCast.app
+
+Permissions RinCast asks for on first launch
+--------------------------------------------
+- Screen Recording: so a headset can see this Mac's displays.
+- Accessibility: so the headset's controllers can move the pointer and type.
+- Local Network (macOS 15 and later): so the headset can find this Mac.
+
+Grant them in System Settings > Privacy & Security, then start RinCast again
+if Screen Recording was just allowed.
+
+The command-line streamer (rincast-streamer), headset-sim and the AXRB bridge
+tests are unchanged and still run from a source build.

@@ -47,6 +47,7 @@ The programs are in `build/mac-arm64/` (`build/mac-<preset>/`):
 | `rincast-core/rincast-core-tests` | Tests of the shared core (network, encryption, video packets) |
 | `axrb-sim` | Stands in for AXRB: draws a test room and sends it over the bridge |
 | `headset-sim` | Stands in for a headset: connects and writes the video it gets to a file |
+| `RinCast.app` | The same streamer with a window and a menu bar item (`scripts/package-mac-dmg.sh`) |
 
 `scripts/build-mac.sh` builds the universal binary and the release zip instead
 ([docs/BUILDING.md](BUILDING.md#macos-streamer)).
@@ -215,5 +216,6 @@ network protocol changed, so the headset app needs no update.
 
 - The headset's microphone: macOS has no virtual microphone to play it into.
 - Foveated encoding and recovery without a keyframe, which are NVENC features.
-- A window: the streamer runs in Terminal.
+- A fuller settings UI like the Windows streamer. The Mac app has a window, a menu bar item,
+  headset approval and start/stop; codec and bitrate still follow the headset and `settings.json`.
 - AXRB's games in the headset's games list.

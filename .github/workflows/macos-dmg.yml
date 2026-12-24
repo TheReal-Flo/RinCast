@@ -1,0 +1,32 @@
+name: macOS app and DMG
+
+# RinCast.app (window + menu bar) and the drag-and-drop disk image.
+# Does not publish a GitHub release: that stays with release.yml on main.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 't3/macos-*'
+      - 't3/macos-ui-installer'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-dmg-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dmg:
+    name: RinCast.app and DMG
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build, test the AXRB bridge, package the DMG
+        run: bash scripts/package-mac-dmg.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RinCast-macos-dmg
+          path: dist/RinCast-*-macos-*.dmg
+          if-no-files-found: error
+          retention-days: 14
