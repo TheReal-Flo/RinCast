@@ -9,11 +9,8 @@ name: Release
 # RINCAST_KEY_ALIAS, RINCAST_KEY_PASSWORD (see docs/BUILDING.md). Without them the release
 # stops, unless "Allow a debug-signed APK" is ticked.
 #
-# The Windows package is built on Windows and the universal macOS zip on a macOS runner;
-# the macOS job hands its zip to the release job as an artifact. No Apple certificate is
-# needed: the streamer is a command-line program, and Screen Recording / Accessibility are
-# runtime TCC grants, not signing entitlements. Notarising a Gatekeeper-friendly download
-# would need a Developer ID certificate and notarytool credentials (see pc/mac/README.md).
+# release-build.yml builds, signs and checks the files; if any of it fails, nothing is published.
+# release-test.yml runs the same build without publishing.
 on:
   workflow_dispatch:
     inputs:
@@ -27,17 +24,17 @@ on:
         default: false
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release
   cancel-in-progress: false
 
 jobs:
-  macos:
-    name: macOS streamer package
+  check:
+    name: Ready to release
     if: github.actor == github.repository_owner
-    runs-on: macos-15
+    runs-on: ubuntu-latest
     steps:
       - name: Check where it runs from
         if: github.ref != 'refs/heads/main'
@@ -45,160 +42,53 @@ jobs:
           echo "::error::Releases are made from main, not $GITHUB_REF."
           exit 1
       - uses: actions/checkout@v5
-      - name: Read the version
-        run: echo "RC_VERSION=$(head -n 1 VERSION | tr -d '[:space:]')" >> "$GITHUB_ENV"
-      - name: Build and package
-        run: bash scripts/build-mac.sh
+      - name: The tag is new and the changelog has this version
+        shell: pwsh
+        run: scripts/release-notes.ps1 -OutFile notes.md
       - uses: actions/upload-artifact@v4
         with:
-          name: rincast-macos
-          path: dist/RinCast-${{ env.RC_VERSION }}-macos-universal.zip
-          if-no-files-found: error
+          name: release-notes
+          path: notes.md
           retention-days: 1
 
-  release:
-    needs: macos
-    if: github.actor == github.repository_owner
-    runs-on: windows-2022
+  build:
+    name: Build
+    needs: check
+    uses: ./.github/workflows/release-build.yml
+    with:
+      allow_debug_apk: ${{ inputs.allow_debug_apk }}
+    secrets: inherit
+
+  publish:
+    name: Publish
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - name: Check where it runs from
-        if: github.ref != 'refs/heads/main'
-        run: throw "Releases are made from main, not $env:GITHUB_REF."
-
-      - uses: actions/checkout@v5
-
-      - name: Read the version and check the tag is new
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $version = (Get-Content VERSION -TotalCount 1).Trim()
-          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "VERSION must be major.minor.patch, got '$version'" }
-          $tag = "v$version"
-          git ls-remote --exit-code --tags origin "refs/tags/$tag" | Out-Null
-          if ($LASTEXITCODE -eq 0) { throw "$tag already exists. Raise the version in VERSION first." }
-          $global:LASTEXITCODE = 0
-
-          # The notes are this version's section of CHANGELOG.md, without its heading.
-          $lines = Get-Content CHANGELOG.md
-          $start = -1
-          for ($i = 0; $i -lt $lines.Count; $i++) {
-            if ($lines[$i] -match "^## $([regex]::Escape($version))(\s|$)") { $start = $i; break }
-          }
-          if ($start -lt 0) { throw "CHANGELOG.md has no '## $version' section." }
-          if ($lines[$start] -match 'unreleased') { throw "CHANGELOG.md still says '$($lines[$start])'. Put the release date in." }
-          $end = $lines.Count
-          for ($i = $start + 1; $i -lt $lines.Count; $i++) { if ($lines[$i] -match '^## ') { $end = $i; break } }
-          $notes = ($lines[($start + 1)..($end - 1)] -join "`n").Trim()
-          Set-Content (Join-Path $env:RUNNER_TEMP 'notes.md') $notes -Encoding utf8
-
-          Add-Content $env:GITHUB_ENV "RC_VERSION=$version"
-          Add-Content $env:GITHUB_ENV "RC_TAG=$tag"
-
-      - uses: actions/setup-go@v5
+      - uses: actions/download-artifact@v4
         with:
-          go-version-file: server/go.mod
-          cache-dependency-path: server/go.sum
-      - uses: actions/setup-java@v4
+          name: release-notes
+      - uses: actions/download-artifact@v4
         with:
-          distribution: temurin
-          java-version: '17'
-      - name: Install the NDK and CMake
-        run: |
-          & "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat" --install "ndk;27.3.13750724" "cmake;3.22.1"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      # The signing key and its passwords only exist in the two steps below that need them:
-      # never in $GITHUB_ENV, never echoed, never under dist\ (which is what gets uploaded).
-      # The key file sits in the runner's temp folder and is deleted at the end of the job,
-      # whatever happens. GitHub masks the secrets' values in the log as well.
-      - name: Decode the signing key, if there is one
-        env:
-          KEYSTORE_BASE64: ${{ secrets.RINCAST_KEYSTORE_BASE64 }}
-          HAVE_PASSWORDS: ${{ secrets.RINCAST_KEYSTORE_PASSWORD != '' && secrets.RINCAST_KEY_ALIAS != '' && secrets.RINCAST_KEY_PASSWORD != '' }}
-          ALLOW_DEBUG_APK: ${{ inputs.allow_debug_apk }}
-        run: |
-          if ($env:KEYSTORE_BASE64 -and $env:HAVE_PASSWORDS -eq 'true') {
-            $path = Join-Path $env:RUNNER_TEMP 'rincast-release.keystore'
-            # Line breaks or spaces from copying the text around aren't part of the key.
-            $b64 = $env:KEYSTORE_BASE64 -replace '\s', ''
-            try { $bytes = [Convert]::FromBase64String($b64) }
-            catch { throw 'RINCAST_KEYSTORE_BASE64 is not valid base64. Upload it again (see docs/BUILDING.md).' }
-            [IO.File]::WriteAllBytes($path, $bytes)
-            # Only the file's location, which isn't secret.
-            Add-Content $env:GITHUB_ENV "RINCAST_KEYSTORE=$path"
-            Add-Content $env:GITHUB_ENV 'APK_SIGNED=true'
-          } elseif ($env:ALLOW_DEBUG_APK -eq 'true') {
-            Write-Host 'No signing secrets; the APK will be debug-signed.'
-            Add-Content $env:GITHUB_ENV 'APK_SIGNED=false'
-          } else {
-            throw 'The signing secrets are missing. Add them, or run again with "Allow a debug-signed APK".'
-          }
-
-      - name: Build and package
-        env:
-          RINCAST_KEYSTORE_PASSWORD: ${{ env.APK_SIGNED == 'true' && secrets.RINCAST_KEYSTORE_PASSWORD || '' }}
-          RINCAST_KEY_ALIAS: ${{ env.APK_SIGNED == 'true' && secrets.RINCAST_KEY_ALIAS || '' }}
-          RINCAST_KEY_PASSWORD: ${{ env.APK_SIGNED == 'true' && secrets.RINCAST_KEY_PASSWORD || '' }}
-        run: |
-          $extra = if ($env:APK_SIGNED -eq 'true') { @() } else { @('-DebugApk') }
-          powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1 -Package -Skip audio @extra
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Delete the signing key
-        if: always()
-        run: |
-          $path = Join-Path $env:RUNNER_TEMP 'rincast-release.keystore'
-          if (Test-Path $path) { Remove-Item $path -Force }
-
-      # Built on the macOS runner above; the Windows job publishes every asset in one go.
-      - name: Download the macOS package
-        uses: actions/download-artifact@v4
-        with:
-          name: rincast-macos
+          name: release-files
           path: dist
-
-      - name: Check what gets published
-        run: |
-          # Nothing secret may be among the uploads.
-          $leaks = Get-ChildItem dist -Recurse -File | Where-Object { $_.Extension -in '.keystore', '.jks', '.p12', '.pfx' }
-          if ($leaks) { throw "Signing material in dist: $($leaks.Name -join ', ')" }
-          # The universal macOS zip comes from the other runner, with the version in its name.
-          $mac = @(Get-ChildItem "dist\RinCast-$env:RC_VERSION-macos-*.zip")
-          if ($mac.Count -ne 1) { throw "Expected one macOS package in dist, found $($mac.Count)." }
-          # A signed release must really be signed with the release key, not Android's debug key.
-          if ($env:APK_SIGNED -eq 'true') {
-            $apksigner = Get-ChildItem "$env:ANDROID_HOME\build-tools" -Directory | Sort-Object Name | Select-Object -Last 1
-            foreach ($name in "RinCast-$env:RC_VERSION.apk", "RinCast-$env:RC_VERSION-quest1.apk") {
-              $apk = Get-Item "dist\$name"
-              $certs = & (Join-Path $apksigner.FullName 'apksigner.bat') verify --print-certs $apk.FullName
-              if ($LASTEXITCODE -ne 0) { throw "$name's signature does not verify." }
-              if ($certs -match 'Android Debug') { throw "$name is signed with the debug key." }
-              "$name"; $certs | Select-String 'certificate DN|SHA-256'
-            }
-          }
-
-      # build-all.ps1 writes SHA256SUMS.txt for the Windows assets; add the macOS zip
-      # so the checksum file covers everything in the release.
-      - name: Add the macOS package to SHA256SUMS.txt
-        run: |
-          $mac = Get-Item "dist\RinCast-$env:RC_VERSION-macos-*.zip"
-          Add-Content dist\SHA256SUMS.txt "$((Get-FileHash $mac.FullName -Algorithm SHA256).Hash.ToLower())  $($mac.Name)" -Encoding Ascii
-
+      - name: Every file is what its checksum says
+        working-directory: dist
+        run: sha256sum --check <(tr -d '\r' < SHA256SUMS.txt)
       - name: Tag the commit and create the release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          APK_SIGNED: ${{ needs.build.outputs.apk_signed }}
           DRAFT: ${{ inputs.draft }}
         run: |
-          $files = @(
-            Get-ChildItem "dist\RinCast-$env:RC_VERSION-*.zip", "dist\RinCast-$env:RC_VERSION-Setup.exe", "dist\RinCast-$env:RC_VERSION*.apk", "dist\rincast-server-$env:RC_VERSION-*"
-            Get-Item dist\SHA256SUMS.txt, dist\LICENSE, dist\THIRD_PARTY_NOTICES.md
-          ) | ForEach-Object { $_.FullName }
-          $notes = Join-Path $env:RUNNER_TEMP 'notes.md'
-          if ($env:APK_SIGNED -ne 'true') {
-            Add-Content $notes "`n`nThe APK in this release is debug-signed."
-          }
-          $flags = @('--target', $env:GITHUB_SHA, '--title', "RinCast $env:RC_VERSION", '--notes-file', $notes)
-          if ($env:DRAFT -eq 'true') { $flags += '--draft' }
+          version=$(ls dist | sed -n 's/^RinCast-\(.*\)-Setup\.exe$/\1/p')
+          test -n "$version"
+          if [ "$APK_SIGNED" != true ]; then
+            printf '\n\nThe APK in this release is debug-signed.\n' >> notes.md
+          fi
+          flags=(--target "$GITHUB_SHA" --title "RinCast $version" --notes-file notes.md)
+          if [ "$DRAFT" = true ]; then flags+=(--draft); fi
           # Creating the release creates the tag on the commit that was built.
-          gh release create $env:RC_TAG @flags @files
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          gh release create "v$version" "${flags[@]}" dist/*

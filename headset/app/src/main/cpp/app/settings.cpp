@@ -18,6 +18,7 @@ json HeadsetSettings::ToJson() const {
             {"passthroughHands", passthroughHands},
             {"passthroughArms", passthroughArms},
             {"language", language},
+            {"graphics", graphics},
             {"vrQuality", vrQuality},
             {"vrScale", vrScale},
             {"vrScaleOfPanel", vrScaleOfPanel},
@@ -37,6 +38,7 @@ json HeadsetSettings::ToJson() const {
             {"sharpLayers", sharpLayers},
             {"desktopInput", desktopInput},
             {"pinWindowsByDefault", pinWindowsByDefault},
+            {"sharpening", sharpening},
             {"upscaling", upscaling},
             {"frameGeneration", frameGeneration},
             {"bodyTracking", bodyTracking},
@@ -82,6 +84,8 @@ void HeadsetSettings::FromJson(const json& j) {
     get("passthroughHands", passthroughHands);
     get("passthroughArms", passthroughArms);
     get("language", language);
+    get("graphics", graphics);
+    if (graphics != "gles" && graphics != "vulkan") graphics = "auto";
     get("vrQuality", vrQuality);
     // Settings from before the resolution slider: the preset's scale.
     if (!j.contains("vrScale")) {
@@ -110,6 +114,8 @@ void HeadsetSettings::FromJson(const json& j) {
     get("sharpLayers", sharpLayers);
     get("desktopInput", desktopInput);
     get("pinWindowsByDefault", pinWindowsByDefault);
+    get("sharpening", sharpening);
+    sharpening = std::clamp(sharpening, 0.f, 1.f);
     get("upscaling", upscaling);
     get("frameGeneration", frameGeneration);
     get("bodyTracking", bodyTracking);

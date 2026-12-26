@@ -14,6 +14,7 @@ namespace rcs {
 void DesktopStream::Run() {
     ScopedCoInit com;
     m_sender.SetPacing(m_config.pace);
+    m_sender.SetInterleave(m_config.fecInterleave);
     DWORD taskIndex = 0;
     HANDLE mmcss = AvSetMmThreadCharacteristicsW(L"Capture", &taskIndex);
 

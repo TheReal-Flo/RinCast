@@ -1,0 +1,58 @@
+name: Release test
+
+# A release without the release: builds, signs and checks the same files with the same
+# release-build.yml, then stops. It creates no tag and no release, and may not: its token can only
+# read. The files are in the run's artifact "release-files" for a day.
+#
+# Start it by hand (Actions > Release test > Run workflow) for any branch, or push a branch whose
+# name starts with release-test/. Like a release, only for the repository's owner.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['release-test/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  notes:
+    name: Ready to release (only reported)
+    if: github.actor == github.repository_owner
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      # A release stops here when VERSION is already released or CHANGELOG.md isn't ready.
+      # Before a release that is normal, so here it is only a warning.
+      - name: The tag is new and the changelog has this version
+        shell: pwsh
+        run: |
+          try { scripts/release-notes.ps1 -OutFile notes.md; Get-Content notes.md }
+          catch { "::warning::A release would stop now: $_" }
+          exit 0
+
+  build:
+    name: Build
+    if: github.actor == github.repository_owner
+    uses: ./.github/workflows/release-build.yml
+    with:
+      allow_debug_apk: true
+    secrets: inherit
+
+  files:
+    name: The files a release would publish
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-files
+          path: dist
+      - name: Every file is what its checksum says
+        working-directory: dist
+        run: |
+          sha256sum --check <(tr -d '\r' < SHA256SUMS.txt)
+          { echo '```'; ls -l; echo '```'; echo "APKs signed with the release key: ${{ needs.build.outputs.apk_signed }}"; } | tee -a "$GITHUB_STEP_SUMMARY"

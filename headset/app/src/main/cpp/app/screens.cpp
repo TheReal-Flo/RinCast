@@ -610,6 +610,8 @@ bool PageVrQuality(Ui& ui, const Rect& body) {
     }
     changed |= CheckRow(ui, l, "10bit", Tr("vr.tenBit"), s.tenBit, ci == 3 ? Tr("vr.needsHevcAv1") : "", ci != 3);
     Section(ui, l, Tr("vr.enhancements"));
+    changed |= BarRow(ui, l, "sharpening", Tr("vr.sharpening"), s.sharpening, 0, 1, 0.05f,
+                      s.sharpening < 0.03f ? Tr("kbd.off") : Percent(s.sharpening));
     changed |= CheckRow(ui, l, "upscaling", Tr("vr.upscaling"), s.upscaling, Tr("vr.upscalingHint"));
     changed |= CheckRow(ui, l, "framegen", Tr("vr.frameGen"), s.frameGeneration, Tr("vr.frameGenHint"));
 
@@ -961,6 +963,22 @@ bool PageGeneral(Ui& ui, const Rect& body) {
         changed = true;
     }
     c.y += 4;
+    // What the app draws with. The session is made for one of them, so a change waits for the
+    // next start; the line under it says which is in use.
+    Label(ui, c, Tr("general.graphics"));
+    const std::vector<std::string> graphicsNames = {Tr("language.auto"), "OpenGL ES", "Vulkan"};
+    static const char* const kGraphics[] = {"auto", "gles", "vulkan"};
+    int graphicsI = s.graphics == "vulkan" ? 2 : s.graphics == "gles" ? 1 : 0;
+    if (RadioLine(ui, c, "graphics", Tr("general.graphics"), graphicsNames, graphicsI)) {
+        s.graphics = kGraphics[graphicsI];
+        changed = true;
+    }
+    {
+        const std::string hint = Trf("general.graphicsHint", {{"api", app.Xr().Vulkan() ? "Vulkan" : "OpenGL ES"}});
+        const float h = WrapHeight(ui, hint, c.w, 20, 26);
+        ui.R().WrapText(hint, {c.x, c.y - 6, c.w, h}, 20, kMuted, Face::Medium, 26);
+        c.y += h + 6;
+    }
     // The language, named in its own words so it's findable in any UI. What's selected is
     // the stored choice: with "auto", the radio stays on "auto" even though the resolved
     // language is a concrete one.
@@ -1228,7 +1246,7 @@ void BuildStats(Ui& ui, const Rect& r) {
     const Item items[] = {{Tr("stat.latency"), s.latencyMs > 0 ? FormatMs(s.latencyMs) + " ms" : "–"},
                           {Tr("stat.fps"), s.fps > 0 ? FormatMs(s.fps) + " fps" : "–"},
                           {Tr("stat.bitrate"),
-                           s.mbps > 0 ? (s.targetKbps > 0 ? FormatMs(s.mbps) + " / " + std::to_string(int(s.targetKbps)) + " Mbps"
+                           s.mbps > 0 ? (s.targetKbps > 0 ? FormatMs(s.mbps) + " / " + FormatMs(s.targetKbps / 1000) + " Mbps"
                                                           : FormatMs(s.mbps) + " Mbps")
                                       : "–"},
                           {Tr("stat.decoding"), s.decodeMs > 0 ? FormatMs(s.decodeMs) + " ms" : "–"},

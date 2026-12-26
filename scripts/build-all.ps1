@@ -2,7 +2,7 @@
   Builds every RinCast component and stages the PC package in dist\RinCast.
 
       powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1 [-Config Release] [-Skip pc,audio,headset,server]
-                 [-WdkRoot <path>] [-Deps <folder>] [-TestSign] [-SignedAudio <folder>] [-OpenXR]
+                 [-WdkRoot <path>] [-Deps <folder>] [-TestSign] [-SignedAudio <folder>] [-NoOpenXR]
                  [-Package] [-DebugApk] [-BuildDir <folder>] [-OutDir <folder>]
 
   Outputs
@@ -21,14 +21,18 @@
 
   The audio driver is only staged when Windows can load it: from -SignedAudio (a folder
   with the Microsoft-signed rincastaudio.sys, .cat and RinCastAudio.inf), or with -TestSign
-  for development machines. -Package refuses test-signed files and RinCast XR.
+  for development machines. -Package refuses test-signed files.
+
+  RinCast XR (the OpenXR runtime) and the Oculus bridge are built from the parts
+  scripts\fetch-deps.ps1 -Xr downloads into deps\, which this script runs when they are
+  missing. -NoOpenXR leaves both out; -Package refuses that.
 
   Release APKs need the RINCAST_KEYSTORE variables (docs\BUILDING.md). Without them a plain
   build falls back to a debug APK, and -Package stops unless you pass -DebugApk.
 
   Requirements: Visual Studio 2022 (C++ desktop workload), CMake 3.22+,
-  Android Studio (JBR, SDK, NDK 27.3.13750724), Go 1.26+, and for the audio
-  driver the WDK (scripts\fetch-deps.ps1).
+  Android Studio (JBR, SDK, NDK 27.3.13750724), Go 1.26+, Git, and for the audio
+  driver the WDK (scripts\fetch-deps.ps1 -Wdk).
 #>
 [CmdletBinding()]
 param(
@@ -38,7 +42,7 @@ param(
     [string]$Deps = '',
     [switch]$TestSign,
     [string]$SignedAudio = '',
-    [switch]$OpenXR,
+    [switch]$NoOpenXR,
     [switch]$Package,
     [switch]$DebugApk,
     [string]$BuildDir = '',
@@ -49,8 +53,8 @@ $ErrorActionPreference = 'Stop'
 $Skip = @($Skip | ForEach-Object { $_ -split ',' })  # powershell -File passes "a,b" as one string
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 # Absolute: later steps run from other folders.
-$build = if ($BuildDir) { [IO.Path]::GetFullPath((Join-Path (Get-Location) $BuildDir)) } else { Join-Path $root 'build' }
-$dist = if ($OutDir) { [IO.Path]::GetFullPath((Join-Path (Get-Location) $OutDir)) } else { Join-Path $root 'dist' }
+$build = if ($BuildDir) { [IO.Path]::GetFullPath([IO.Path]::Combine((Get-Location).Path, $BuildDir)) } else { Join-Path $root 'build' }
+$dist = if ($OutDir) { [IO.Path]::GetFullPath([IO.Path]::Combine((Get-Location).Path, $OutDir)) } else { Join-Path $root 'dist' }
 $stage = Join-Path $dist 'RinCast'
 $version = (Get-Content (Join-Path $root 'VERSION') -TotalCount 1).Trim()
 $notices = "$root\LICENSE", "$root\THIRD_PARTY_NOTICES.md"
@@ -84,7 +88,7 @@ function Assert-MicrosoftSigned($dir) {
 if ($Package) {
     if ($Config -ne 'Release') { throw '-Package needs -Config Release.' }
     if ($TestSign) { throw '-Package refuses -TestSign: a test-signed driver must never be published.' }
-    if ($OpenXR) { throw '-Package refuses -OpenXR: RinCast XR contains components that cannot be redistributed.' }
+    if ($NoOpenXR) { throw '-Package refuses -NoOpenXR: a release includes RinCast XR and the Oculus bridge.' }
     if ($Skip -notcontains 'headset' -and -not $DebugApk -and $missingSigning) {
         throw "-Package needs a signed APK. Set $($missingSigning -join ', ') (see docs\BUILDING.md), or pass -DebugApk."
     }
@@ -96,7 +100,12 @@ New-Item -ItemType Directory -Force $dist | Out-Null
 # ---- PC: streamer, SteamVR driver, tools --------------------------------------
 if ($Skip -notcontains 'pc') {
     Step 'PC components'
-    $xrOption = if ($OpenXR) { 'ON' } else { 'OFF' }
+    $xrOption = if ($NoOpenXR) { 'OFF' } else { 'ON' }
+    if (-not $NoOpenXR) {
+        # Does nothing when everything is there already.
+        & powershell -NoProfile -ExecutionPolicy Bypass -File "$root\scripts\fetch-deps.ps1" -Xr
+        if ($LASTEXITCODE -ne 0) { throw 'Fetching the RinCast XR dependencies failed.' }
+    }
     Run cmake @('-S', "$root\pc", '-B', "$build\pc", '-G', 'Visual Studio 17 2022', '-A', 'x64', "-DRINCAST_BUILD_OPENXR=$xrOption")
     Run cmake @('--build', "$build\pc", '--config', $Config, '--parallel')
     # SteamVR may have the staged driver loaded (or the streamer may be running from dist):
@@ -126,9 +135,18 @@ if ($Skip -notcontains 'pc') {
     New-Item -ItemType Directory -Force $stage | Out-Null
     $bin = Join-Path $build "pc\bin\$Config"
     $items = @('RinCast Streamer.exe', 'rincast-audio-setup.exe', 'ui', 'driver')
-    # Only when asked for: an older build folder may still hold a runtime from before.
-    if ($OpenXR -and (Test-Path "$bin\openxr")) { $items += 'openxr' }
     foreach ($item in $items) { Copy-Replacing (Join-Path $bin $item) $stage }
+    # File by file: an older build folder may still hold files these no longer have.
+    $xr = @{
+        'openxr' = 'rincast-openxr.dll', 'rincast-openxr.json', 'rincast-ovr64_1.dll'
+        'oculus' = 'RiftLiftOpenXR64.dll', 'rincast-oculus-launch.exe', 'LICENSE.txt'
+    }
+    if (-not $NoOpenXR) {
+        foreach ($dir in $xr.Keys) {
+            New-Item -ItemType Directory -Force "$stage\$dir" | Out-Null
+            foreach ($file in $xr[$dir]) { Copy-Replacing (Join-Path $bin "$dir\$file") "$stage\$dir" }
+        }
+    }
     # The setup program without files in it is the uninstaller.
     Copy-Item (Join-Path $bin 'Uninstall RinCast.exe') (Join-Path $stage 'Uninstall RinCast.exe') -Force
     Copy-Item "$root\pc\installer\install.ps1", "$root\pc\installer\uninstall.ps1", "$root\VERSION" $stage -Force
@@ -144,9 +162,12 @@ if ($Skip -notcontains 'pc') {
         'WebView2.txt'         = 'third_party\webview2\LICENSE.txt'
         'SimpleAudioSample.txt' = 'pc\audio-driver\LICENSE.ms-pl'
     }
-    if ($items -contains 'openxr') {
+    if (-not $NoOpenXR) {
         $licenses['VDXR.txt'] = 'pc\runtime-openxr\LICENSE.vdxr'
         $licenses['VDXR-third-party.txt'] = 'pc\runtime-openxr\THIRD_PARTY.vdxr'
+        $licenses['RiftLift-runtime.txt'] = 'deps\riftlift\runtime\LICENSE'
+        $licenses['Detours.md'] = 'deps\detours\LICENSE.md'
+        $licenses['GameInput.txt'] = 'deps\gameinput\LICENSE.txt'
     }
     foreach ($k in $licenses.Keys) { Copy-Item (Join-Path $root $licenses[$k]) (Join-Path "$stage\LICENSES" $k) -Force }
 }
@@ -243,7 +264,9 @@ if ($Package) {
 
     $cer = @(Get-ChildItem $stage -Recurse -File -Filter '*.cer')
     if ($cer) { throw "Refusing to package a test certificate: $($cer.FullName -join ', ')" }
-    if (Test-Path "$stage\openxr") { throw "Refusing to package RinCast XR: $stage\openxr exists." }
+    foreach ($f in 'openxr\rincast-openxr.dll', 'openxr\rincast-ovr64_1.dll', 'oculus\RiftLiftOpenXR64.dll', 'oculus\rincast-oculus-launch.exe') {
+        if (-not (Test-Path "$stage\$f")) { throw "$stage\$f is missing: a release includes RinCast XR and the Oculus bridge." }
+    }
     if (Test-Path "$stage\audio") { Assert-MicrosoftSigned "$stage\audio" }
     $inUse = @(Get-ChildItem $stage -Recurse -File -Filter '*.in-use-*')
     if ($inUse) { throw "Close whatever is running from $stage and build again: $($inUse.FullName -join ', ')" }

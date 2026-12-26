@@ -6,6 +6,7 @@
 
 #include "rc/platform.h"
 #include "stb/stb_image.h"
+#include "vk/vkgl.h"
 
 #ifndef GL_TEXTURE_MAX_ANISOTROPY_EXT
 #define GL_TEXTURE_MAX_ANISOTROPY_EXT 0x84FE
@@ -44,6 +45,8 @@ static GLuint Compile(GLenum type, const char* source, const char* name) {
 }
 
 bool Program::Build(const char* vertex, const char* fragment, const char* name) {
+    // On Vulkan the same sources, rewritten for it (gfx/vk/vk_shader.h).
+    if (GraphicsIsVulkan()) return (m_id = vkgl::CreateProgram(vertex, fragment, name)) != 0;
     const GLuint vs = Compile(GL_VERTEX_SHADER, vertex, name);
     const GLuint fs = Compile(GL_FRAGMENT_SHADER, fragment, name);
     if (!vs || !fs) return false;

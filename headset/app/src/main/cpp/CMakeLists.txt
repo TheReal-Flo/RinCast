@@ -9,6 +9,8 @@ set(RC_ROOT ${CMAKE_CURRENT_LIST_DIR}/../../../../..)
 add_subdirectory(${RC_ROOT}/shared ${CMAKE_CURRENT_BINARY_DIR}/rincast-core)
 
 find_package(OpenXR REQUIRED CONFIG)
+# The compiler that turns the app's shaders into Vulkan's when it draws with Vulkan (gfx/vk).
+include(${CMAKE_CURRENT_LIST_DIR}/gfx/vk/glslang.cmake)
 
 add_library(native_app_glue STATIC ${ANDROID_NDK}/sources/android/native_app_glue/android_native_app_glue.c)
 target_include_directories(native_app_glue PUBLIC ${ANDROID_NDK}/sources/android/native_app_glue)
@@ -23,6 +25,8 @@ add_library(rincast SHARED
   gfx/scene.cpp
   gfx/sky.cpp
   gfx/ui_renderer.cpp
+  gfx/vk/vkgl.cpp
+  gfx/vk/vk_shader.cpp
   media/audio.cpp
   media/music.cpp
   media/video_decoder.cpp
@@ -57,7 +61,8 @@ add_library(rincast SHARED
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${RC_ROOT}/VERSION")
 file(READ "${RC_ROOT}/VERSION" RINCAST_VERSION)
 string(STRIP "${RINCAST_VERSION}" RINCAST_VERSION)
-target_compile_definitions(rincast PRIVATE RINCAST_VERSION_STRING="${RINCAST_VERSION}")
+# VK_USE_PLATFORM_ANDROID_KHR: Vulkan's part for Android hardware buffers, which video arrives in.
+target_compile_definitions(rincast PRIVATE RINCAST_VERSION_STRING="${RINCAST_VERSION}" VK_USE_PLATFORM_ANDROID_KHR)
 target_compile_options(rincast PRIVATE -Wall -Wno-unused-parameter -Wno-missing-field-initializers -fno-strict-aliasing)
 target_include_directories(rincast PRIVATE ${CMAKE_CURRENT_LIST_DIR} ${RC_ROOT}/third_party)
 # The glue's entry point must not be stripped.
@@ -65,7 +70,8 @@ set_target_properties(rincast PROPERTIES LINK_FLAGS "-u ANativeActivity_onCreate
 target_link_libraries(rincast PRIVATE
   rincast-core
   native_app_glue
-  android log EGL GLESv3 mediandk aaudio nativewindow jnigraphics
+  android log EGL GLESv3 vulkan mediandk aaudio nativewindow jnigraphics
+  ${RC_GLSLANG_LIBRARIES}
 )
 
 # The OpenXR loader isn't linked: the app opens one when it starts (xr/xr_loader.cpp), Khronos'

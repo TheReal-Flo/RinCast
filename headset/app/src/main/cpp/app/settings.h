@@ -22,20 +22,22 @@ struct HeadsetSettings {
 
     // Interface
     std::string language = "auto";      // auto | en | zh-CN | de | es | fr | ja
+    std::string graphics = "auto";      // auto | gles | vulkan: what draws, from the app's next start
 
     // Streaming (sent to the PC)
-    float vrScale = 0.75f;              // pixels per eye against the panel's, kMinVrScale..kMaxVrScale
+    float vrScale = 1.0f;               // pixels per eye against the panel's, kMinVrScale..kMaxVrScale
     bool vrScaleOfPanel = true;         // false: vrScale is still against the recommended size (before 1.2.0)
     bool matchSteamVr = false;          // stream at the resolution SteamVR renders at instead
     bool gazeFoveation = false;         // foveated encoding: full detail only where the eyes look
-    std::string vrQuality = "high";     // the preset nearest vrScale, for PCs before 1.1.0
+    std::string vrQuality = "ultra";    // the preset nearest vrScale, for PCs before 1.1.0
     float refreshRate = 90;
     std::string codec = "auto";         // auto | hevc | av1 | h264
     bool tenBit = false;
     int vrBitrateMbps = 0;              // 0 = PC default
     bool adaptiveBitrate = true;
     int desktopFps = 0;                 // 0 = match refresh rate
-    bool upscaling = false;             // Snapdragon GSR on the VR picture
+    float sharpening = 0.4f;            // of the VR picture, 0 (off) to 1 (kVideoFs in scene.cpp)
+    bool upscaling = false;             // the VR picture enlarged into a larger layer (kEnlargeFs)
     bool frameGeneration = false;       // make a frame from motion when the next is late
     bool bodyTracking = false;          // send the body to SteamVR as trackers
     bool faceTracking = false;          // send the face (and eyes) to the PC, for VRCFaceTracking

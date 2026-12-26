@@ -25,6 +25,9 @@ class VideoPacketizer {
     // fecPercent: 0 disables FEC; otherwise one parity packet per
     // round(100 / fecPercent) data fragments (clamped to [2, 64]).
     void SetFecPercent(int fecPercent) { m_fecPercent = fecPercent; }
+    // Spreads each parity's fragments over the whole frame. Wi-Fi loses packets in bursts, and
+    // a parity over consecutive ones can't bring back two neighbours (kVideoFecInterleaved).
+    void SetInterleave(bool on) { m_interleave = on; }
     // Spreads each frame's datagrams at this rate instead of sending them in one burst,
     // which shallow internet queues drop. Blocks the caller. 0 = no pacing (LAN).
     void SetPacingKbps(uint32_t kbps) { m_pacingKbps = kbps; }
@@ -37,6 +40,7 @@ class VideoPacketizer {
     Connection* m_connection;
     int m_fecPercent = 5;
     uint32_t m_pacingKbps = 0;
+    bool m_interleave = false;
     std::vector<uint8_t> m_frame;
 };
 
@@ -86,6 +90,7 @@ class VideoReassembler {
         uint8_t flags = 0;
         uint16_t fragmentCount = 0;
         uint8_t fecGroupSize = 0;
+        bool interleaved = false;
         uint32_t frameSize = 0;
         size_t fragmentPayload = 0;  // bytes per full fragment
         std::vector<std::vector<uint8_t>> fragments;

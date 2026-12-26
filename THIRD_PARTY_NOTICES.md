@@ -40,7 +40,8 @@ OTHER DEALINGS IN THE SOFTWARE.
 
 ## Snapdragon Game Super Resolution
 
-Used by the upscaler in `headset/app/src/main/cpp/gfx/scene.cpp`.
+PC, in the developer tool `tools/clarity-bench` only, which measures it against the headset's
+upscaler (the headset used it up to 1.2.x).
 
 Copyright (c) 2023, Qualcomm Innovation Center, Inc. All rights reserved.
 
@@ -71,6 +72,31 @@ ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.
 
 SPDX-License-Identifier: BSD-3-Clause
+
+## FidelityFX Contrast Adaptive Sharpening
+
+Headset. The sharpening of the VR picture in `headset/app/src/main/cpp/gfx/scene.cpp` follows
+AMD's FidelityFX Contrast Adaptive Sharpening (CAS).
+
+Copyright (c) 2017-2019 Advanced Micro Devices, Inc. All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 
 ## Opus
 
@@ -814,6 +840,158 @@ Headset (baked into the keyboard's text atlas, `assets/keyboard/text.png`). http
 and https://github.com/notofonts/noto-cjk. Copyright the Noto Project Authors and Adobe. SIL Open Font
 License 1.1 (text under Noto Sans SC).
 
+## glslang
+
+Headset, built into the app from https://github.com/KhronosGroup/glslang (16.2.0, downloaded when the app is built): the compiler that turns the app's shaders into SPIR-V where it draws with Vulkan. Only the GLSL front end and the SPIR-V generator are built in. From glslang's `LICENSE.txt`, the licences of those parts (parts of it are also under the Apache License 2.0, full text below; its parser is generated from a grammar with GNU Bison, whose licence makes an exception for a parser's output, so that it is distributed under glslang's own terms):
+
+```
+--------------------------------------------------------------------------------
+
+The core of glslang-proper, minus the preprocessor is licenced as follows:
+
+--------------------------------------------------------------------------------
+3-Clause BSD License
+--------------------------------------------------------------------------------
+
+//
+// Copyright (C) 2015-2018 Google, Inc.
+// Copyright (C) <various other dates and companies>
+//
+// All rights reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions
+// are met:
+//
+//    Redistributions of source code must retain the above copyright
+//    notice, this list of conditions and the following disclaimer.
+//
+//    Redistributions in binary form must reproduce the above
+//    copyright notice, this list of conditions and the following
+//    disclaimer in the documentation and/or other materials provided
+//    with the distribution.
+//
+//    Neither the name of 3Dlabs Inc. Ltd. nor the names of its
+//    contributors may be used to endorse or promote products derived
+//    from this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+// FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+// COPYRIGHT HOLDERS OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+// INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+// BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+// LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+// CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+// LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
+// ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+// POSSIBILITY OF SUCH DAMAGE.
+//
+
+
+--------------------------------------------------------------------------------
+2-Clause BSD License
+--------------------------------------------------------------------------------
+
+Copyright 2020 The Khronos Group Inc
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+
+--------------------------------------------------------------------------------
+The MIT License
+--------------------------------------------------------------------------------
+
+Copyright 2020 The Khronos Group Inc
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+--------------------------------------------------------------------------------
+
+The preprocessor has the core licenses stated above, plus additional licences:
+
+/****************************************************************************\
+Copyright (c) 2002, NVIDIA Corporation.
+
+NVIDIA Corporation("NVIDIA") supplies this software to you in
+consideration of your agreement to the following terms, and your use,
+installation, modification or redistribution of this NVIDIA software
+constitutes acceptance of these terms.  If you do not agree with these
+terms, please do not use, install, modify or redistribute this NVIDIA
+software.
+
+In consideration of your agreement to abide by the following terms, and
+subject to these terms, NVIDIA grants you a personal, non-exclusive
+license, under NVIDIA's copyrights in this original NVIDIA software (the
+"NVIDIA Software"), to use, reproduce, modify and redistribute the
+NVIDIA Software, with or without modifications, in source and/or binary
+forms; provided that if you redistribute the NVIDIA Software, you must
+retain the copyright notice of NVIDIA, this notice and the following
+text and disclaimers in all such redistributions of the NVIDIA Software.
+Neither the name, trademarks, service marks nor logos of NVIDIA
+Corporation may be used to endorse or promote products derived from the
+NVIDIA Software without specific prior written permission from NVIDIA.
+Except as expressly stated in this notice, no other rights or licenses
+express or implied, are granted by NVIDIA herein, including but not
+limited to any patent rights that may be infringed by your derivative
+works or by other works in which the NVIDIA Software may be
+incorporated. No hardware is licensed hereunder.
+
+THE NVIDIA SOFTWARE IS BEING PROVIDED ON AN "AS IS" BASIS, WITHOUT
+WARRANTIES OR CONDITIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+INCLUDING WITHOUT LIMITATION, WARRANTIES OR CONDITIONS OF TITLE,
+NON-INFRINGEMENT, MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, OR
+ITS USE AND OPERATION EITHER ALONE OR IN COMBINATION WITH OTHER
+PRODUCTS.
+
+IN NO EVENT SHALL NVIDIA BE LIABLE FOR ANY SPECIAL, INDIRECT,
+INCIDENTAL, EXEMPLARY, CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+TO, LOST PROFITS; PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF
+USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) OR ARISING IN ANY WAY
+OUT OF THE USE, REPRODUCTION, MODIFICATION AND/OR DISTRIBUTION OF THE
+NVIDIA SOFTWARE, HOWEVER CAUSED AND WHETHER UNDER THEORY OF CONTRACT,
+TORT (INCLUDING NEGLIGENCE), STRICT LIABILITY OR OTHERWISE, EVEN IF
+NVIDIA HAS BEEN ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+\****************************************************************************/
+
+/*
+** Copyright (c) 2014-2016 The Khronos Group Inc.
+**
+** Permission is hereby granted, free of charge, to any person obtaining a copy
+** of this software and/or associated documentation files (the "Materials"),
+** to deal in the Materials without restriction, including without limitation
+** the rights to use, copy, modify, merge, publish, distribute, sublicense,
+** and/or sell copies of the Materials, and to permit persons to whom the
+** Materials are furnished to do so, subject to the following conditions:
+**
+** The above copyright notice and this permission notice shall be included in
+** all copies or substantial portions of the Materials.
+**
+** MODIFICATIONS TO THIS FILE MAY MEAN IT NO LONGER ACCURATELY REFLECTS KHRONOS
+** STANDARDS. THE UNMODIFIED, NORMATIVE VERSIONS OF KHRONOS SPECIFICATIONS AND
+** HEADER INFORMATION ARE LOCATED AT https://www.khronos.org/registry/
+**
+** THE MATERIALS ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+** OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+** FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
+** THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+** LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+** FROM,OUT OF OR IN CONNECTION WITH THE MATERIALS OR THE USE OR OTHER DEALINGS
+** IN THE MATERIALS.
+*/
+```
+
 ## Android NDK: libc++ and native_app_glue
 
 Headset. `libc++_shared.so` is LLVM libc++, Apache License 2.0 with LLVM exceptions (https://llvm.org/LICENSE.txt). `android_native_app_glue` is from the Android Open Source Project, Apache License 2.0, full text below.
@@ -1087,8 +1265,50 @@ Apache License
    limitations under the License.
 ```
 
-## Not in this release
+## RinCast XR: VDXR
 
-RinCast XR (`pc/runtime-openxr`, based on VDXR) isn't included in the source
-repository or in release builds, because it depends on components that can't be
-redistributed here.
+PC. The OpenXR runtime in `pc/runtime-openxr/runtime` is a fork of VDXR
+(https://github.com/mbucchia/VirtualDesktop-OpenXR), under the MIT licence.
+Copyright (c) 2022-2024 Matthieu Bucchianeri. The licence is in
+`pc/runtime-openxr/LICENSE.vdxr`, and the notices of what VDXR itself includes (the OpenXR SDK,
+OpenXR-MixedReality utilities, FidelityFX, cJSON, {fmt}, WIL, Detours, OpenVR's hand simulation)
+are in `pc/runtime-openxr/THIRD_PARTY.vdxr`. Both are in the package's `LICENSES` folder as
+`VDXR.txt` and `VDXR-third-party.txt`.
+
+The runtime's backend in `pc/runtime-openxr/ovr-backend` started from OVRNull, under the MIT
+licence.
+
+## Oculus bridge: RiftLift and Revive
+
+PC, as `oculus\RiftLiftOpenXR64.dll`. Built unchanged from the `runtime/windows-openxr` folder of
+RiftLift (https://github.com/Villagers654/RiftLift), which is derived from Revive
+(https://github.com/LibreVR/Revive) and, like it, under the MIT licence. Copyright (c) 2016
+LibreVR. The source isn't in this repository: `scripts/fetch-deps.ps1 -Xr` downloads the fixed
+commit it is built from. The licence is next to the DLL as `LICENSE.txt` and in the package's
+`LICENSES` folder as `RiftLift-runtime.txt`. The rest of RiftLift, which is under GPL-3.0, is
+neither built nor included.
+
+The bridge includes glad (generated OpenGL loader, MIT and Apache-2.0 for the Khronos
+specifications it is generated from), microprofile's header (public domain) and the Khronos
+OpenXR loader and Vulkan headers (Apache-2.0, below).
+
+## Microsoft Detours
+
+PC, in RinCast XR, the Oculus bridge and `rincast-oculus-launch.exe`. Built from
+https://github.com/microsoft/Detours. Copyright (c) Microsoft Corporation, MIT licence; the
+text is in the package's `LICENSES` folder as `Detours.md`.
+
+## Oculus PC SDK (LibOVR headers and loader shim)
+
+PC. RinCast XR and the Oculus bridge are compiled against the headers of Meta's Oculus PC SDK
+1.64, and include its loader shim and math helpers (`LibOVR/Shim`). Copyright (c) Facebook
+Technologies, LLC and its affiliates. Used under the Oculus SDK License Agreement
+(https://developer.oculus.com/licenses/oculussdk/). The SDK isn't in this repository:
+`scripts/fetch-deps.ps1 -Xr` downloads it from Meta. None of Meta's runtime DLLs are included.
+
+## Microsoft GameInput
+
+PC, in RinCast XR (gamepad input). Linked from the Microsoft.GameInput NuGet package, under the
+Microsoft Software License Terms for the GameInput redistributable, in the package's `LICENSES`
+folder as `GameInput.txt`. The package isn't in this repository: `scripts/fetch-deps.ps1 -Xr`
+downloads it.

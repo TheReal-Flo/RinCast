@@ -23,22 +23,25 @@ RinCast covers much of the same ground as Virtual Desktop; the tables below list
 |---|---|
 | SteamVR support | ✅ SteamVR shows the headset by its model (Quest, Quest 2, Quest Pro, Quest 3, 3S, or the headset's own name) with matching Touch controllers and haptics. |
 | Battery status in SteamVR | ◐ Quest and PICO headsets (charge and charging state); PICO controllers (20% steps). Quest controller batteries unavailable. |
-| OpenXR runtime without SteamVR | ✗ Not in this release. OpenXR games run through SteamVR. |
+| OpenXR runtime without SteamVR | ◐ RinCast XR, an OpenXR runtime of its own: choose RinCast under "OpenXR games run through" in the Streamer. New in this release. |
+| Oculus games | ◐ Games made for the Oculus PC SDK run through a built-in bridge, on RinCast XR or SteamVR. They appear in the game library when Meta's PC app installed them. 64-bit games only; new in this release. |
 | Launch SteamVR from the headset | ✅ The windows hide, the hyperspace tunnel plays, and it fades into the stream once the first frame arrives. |
-| Game library with cover art | ✅ Lists installed Steam VR games with library art. Selecting one launches it. |
-| Resolution | ✅ A slider from 50% to 130% of the headset's own, or "Match SteamVR's resolution": the stream takes the size SteamVR renders at, and follows it when it changes. |
+| Game library with cover art | ✅ Lists installed Steam VR games with library art, and the Oculus games of Meta's PC app. Selecting one launches it. |
+| Resolution | ✅ A slider from 40% to 150% of the headset's panel (100% to begin with), or "Match SteamVR's resolution": the stream takes the size SteamVR renders at, and follows it when it changes. Matched, the game's picture goes into the stream pixel for pixel; at any other size it is resized with a Lanczos filter. |
+| Vulkan | ◐ The headset app draws with OpenGL ES or with Vulkan ("Graphics" under General settings; left to itself, Vulkan where the headset doesn't take OpenGL ES or its runtime is SteamVR). The same picture on both: checked on a PC with the app's own renderers, not run on a headset yet. |
+| Sharpening | ◐ A slider on the headset ("Sharpening", 40% to begin with): contrast-adaptive sharpening of the VR picture, on every headset, in addition to the Quest compositor's own. New in this release, not tested on a headset yet. |
 | Refresh rate (72/80/90/120 Hz) | ✅ The options are the rates the headset reports. |
 | H.264, HEVC, AV1, 10-bit | ✅ Uses NVENC, AMF or Media Foundation, with automatic codec choice. |
-| Fast recovery from packet loss | ✅ NVENC (HEVC, AV1): a lost frame is answered with a normal frame built from the last one the headset decoded, not a keyframe. Other encoders send a keyframe. |
+| Fast recovery from packet loss | ✅ NVENC (HEVC, AV1) and AMF (HEVC in VR; tested on an integrated GPU): a lost frame is answered with a normal frame built from the last one the headset decoded, not a keyframe. Other encoders send a keyframe. |
 | Split-frame encoding | ✅ GPUs with two or more NVENC engines encode each large frame together. |
 | Bitrate control, adaptive bitrate | ✅ |
 | Performance overlay | ✅ Shows latency, fps, bitrate, decode time, network RTT and resolution, and the latency split by stage: network each way, game, encoder, decoder and display. The streamer's Home page shows the same split. |
 | In-VR menu | ✅ Double-press the left menu button, or hold A and B, for Desktop, Recenter, Performance and Disconnect. |
 | Recenter | ✅ |
 | Frame generation, like Synchronous Spacewarp | ◐ Off by default ("Frame generation"). The PC finds motion on the GPU and sends it with each frame; when the next frame is late, the headset moves the last picture along it. Built, not tested on a headset yet. |
-| Snapdragon Game Super Resolution | ◐ Off by default ("Upscaling"). Built, not tested on a headset yet. |
+| Upscaling on the headset | ◐ Off by default ("Upscaling"): the picture is enlarged into a layer of about 150% of the panel with a Catmull-Rom filter, which leaves the compositor little stretching to do. Sharper and steadier for any stream below 150%, at the cost of the headset's GPU. Built, not tested on a headset yet. |
 | Foveated encoding | ✅ NVENC only, on by default ("Sharper center in VR"): fewer bits at the lens edges, more in the middle, at the same frame size. |
-| Foveated streaming (lower resolution at the edges) | ◐ Only following the eyes, off by default ("Foveated encoding", on headsets that track them): full resolution in a square around where you look, half elsewhere, about 53% of the pixels, on any GPU. Built, not tested on a headset yet. Fixed around the lens centre it was tried and left out: at most 1.4 dB better in the centre at very low bitrates, 2 to 7 dB worse towards the edges. |
+| Foveated streaming (lower resolution at the edges) | ◐ Off by default ("Foveated encoding"), on any GPU: full resolution in a square and half elsewhere. On headsets that track the eyes the square follows them (about 53% of the pixels); on the others it stays around each lens centre and is larger (about 64% of the pixels, a little more or less with the resolution). The square starts on whole pixels, so what is inside it is exactly what a stream without foveation shows. |
 | Body tracking as SteamVR trackers | ◐ Off by default ("Body tracking"). Waist, chest, feet, knees, elbows and shoulders as Vive trackers. Built, not tested on a headset yet. |
 | PICO Motion Trackers | ◐ Through "Body tracking" on a PICO: up to three trackers as feet, knees, waist or chest, by where each is when first seen; or the whole body where the headset estimates it, with a button for PICO's calibration. Built, not tested on a PICO yet. |
 | Hands and fingers in PC games | ◐ Fingers follow the controllers' touch sensors. "Hands in games" (off by default) plays with tracked hands: pinch for trigger, middle and ring pinches for A/X and B/Y, a fist for grip. There's no thumbstick without a controller. "Real fingers" (off by default) tracks your fingers while you hold the controllers, and can't run together with body tracking. Built, not tested on a headset yet. |

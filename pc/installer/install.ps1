@@ -10,7 +10,7 @@
     2. Adds Windows Firewall rules so headsets can reach the streamer on Private and
        Domain networks. Public networks stay closed until someone allows them in RinCast
        Streamer (General, Networks), which a reinstall keeps. -AllowPublic allows them now.
-    3. Registers the RinCast XR OpenXR runtime, if this is a local build that has it.
+    3. Registers the RinCast XR OpenXR runtime.
     4. Registers the SteamVR driver with vrpathreg (if SteamVR is installed).
     5. Installs the RinCast Speaker / RinCast Microphone audio driver, if this
        package has one. Release packages normally don't.
@@ -99,7 +99,7 @@ if ($running) {
 Start-Sleep -Milliseconds 500
 New-Item -ItemType Directory -Force $InstallDir | Out-Null
 if ($source.TrimEnd('\') -ine $InstallDir) {
-    foreach ($item in 'RinCast Streamer.exe', 'Uninstall RinCast.exe', 'rincast-audio-setup.exe', 'ui', 'driver', 'openxr', 'audio',
+    foreach ($item in 'RinCast Streamer.exe', 'Uninstall RinCast.exe', 'rincast-audio-setup.exe', 'ui', 'driver', 'openxr', 'oculus', 'audio',
         'install.ps1', 'uninstall.ps1', 'LICENSES', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'VERSION') {
         $from = Join-Path $source $item
         if (Test-Path $from) { Copy-Item $from $InstallDir -Recurse -Force }
@@ -130,7 +130,7 @@ New-NetFirewallRule -DisplayName 'RinCast discovery (UDP 38710)' -Group 'RinCast
 New-NetFirewallRule -DisplayName 'RinCast streaming (UDP 38711)' -Group 'RinCast' -Direction Inbound -Action Allow `
     -Protocol UDP -LocalPort 38711 -Profile $profiles | Out-Null
 
-# 3. OpenXR runtime (local builds only) ---------------------------------------
+# 3. OpenXR runtime ----------------------------------------------------------
 if (Test-Path (Join-Path $source 'openxr\rincast-openxr.json')) {
     Step 'Registering the RinCast XR OpenXR runtime'
     $manifest = Join-Path $InstallDir 'openxr\rincast-openxr.json'

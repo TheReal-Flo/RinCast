@@ -163,6 +163,7 @@ POINT CursorOn(const MonitorInfo& monitor, uint32_t width, uint32_t height) {
 void DesktopStream::Run() {
     @autoreleasepool {
         m_sender.SetPacing(m_config.pace);
+        m_sender.SetInterleave(m_config.fecInterleave);
         const uint32_t displayId = DisplayIdOf(m_monitor);
         MacPictureQueue pictures;
         MacCapture capture;

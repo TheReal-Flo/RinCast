@@ -23,6 +23,7 @@
 #include <cstring>
 #include <string>
 
+#include "../gfx/vk/vkgl.h"
 #include "rc/platform.h"
 
 // DRM_FORMAT_NV12 (drm_fourcc.h): the same fourcc as V4L2's NV12.
@@ -138,7 +139,8 @@ DecoderCaps VideoDecoder::Capabilities() {
 }
 
 bool VideoDecoder::Init(rc::VideoCodec codec, int width, int height, float fps) {
-    LoadEglProcs();
+    const bool vulkan = GraphicsIsVulkan();
+    if (!vulkan) LoadEglProcs();
     m_codec = codec;
     m_width = width;
     m_height = height;
@@ -149,7 +151,7 @@ bool VideoDecoder::Init(rc::VideoCodec codec, int width, int height, float fps) 
     glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    if (!pCreateImage || !pImageTargetTexture) {
+    if (!vulkan && (!pCreateImage || !pImageTargetTexture)) {
         RC_LOGE("Decoder %s: EGL can't import dmabufs (eglCreateImageKHR / glEGLImageTargetTexture2DOES missing)",
                 CodecName(codec));
         m_failed = true;
@@ -231,6 +233,7 @@ void VideoDecoder::Shutdown() {
     }
     for (auto& p : m_pictures) {
         if (p.image != EGL_NO_IMAGE_KHR && pDestroyImage) pDestroyImage(eglGetCurrentDisplay(), p.image);
+        if (p.vulkanPicture) vkgl::ReleasePicture(p.vulkanPicture);
         if (p.fd >= 0) close(p.fd);
     }
     m_pictures.clear();
@@ -272,15 +275,7 @@ bool VideoDecoder::SetUpCapture() {
         vw = sel.r.width;
         vh = sel.r.height;
     }
-    const float W = float(m_captureWidth), H = float(m_captureHeight);
-    // Edges next to padding are pulled in by half a texel, as on Android.
-    const float x0 = (vx + (vx > 0 ? 0.5f : 0.f)) / W, y0 = (vy + (vy > 0 ? 0.5f : 0.f)) / H;
-    const float x1 = (vx + vw - (vx + vw < m_captureWidth ? 0.5f : 0.f)) / W;
-    const float y1 = (vy + vh - (vy + vh < m_captureHeight ? 0.5f : 0.f)) / H;
-    m_crop[0] = x0;
-    m_crop[1] = y0;
-    m_crop[2] = x1 - x0;
-    m_crop[3] = y1 - y0;
+    m_crop.Set(float(m_captureWidth), float(m_captureHeight), float(vx), float(vy), float(vx + vw), float(vy + vh));
 
     v4l2_control minBuffers{};
     minBuffers.id = V4L2_CID_MIN_BUFFERS_FOR_CAPTURE;
@@ -476,7 +471,24 @@ bool VideoDecoder::Latch(DecodedFrameInfo& out) {
     for (int i : skipped) QueuePicture(i);
 
     Picture& pic = m_pictures[size_t(index)];
-    if (pic.image == EGL_NO_IMAGE_KHR) {
+    if (GraphicsIsVulkan()) {
+        // The dmabuf as a Vulkan image, imported once like the EGL image below.
+        if (!pic.vulkanPicture) {
+            vkgl::Nv12Dmabuf buffer;
+            buffer.fd = pic.fd;
+            buffer.width = m_captureWidth;
+            buffer.height = m_captureHeight;
+            buffer.stride = m_captureStride;
+            buffer.uvOffset = m_captureUvOffset;
+            pic.vulkanPicture = vkgl::ImportPicture(buffer);
+        }
+        if (!pic.vulkanPicture) {
+            Warn("Vulkan couldn't import a decoded picture (a dmabuf as an NV12 image)");
+            QueuePicture(index);
+            return false;
+        }
+        vkgl::SetExternalPicture(m_texture, pic.vulkanPicture);
+    } else if (pic.image == EGL_NO_IMAGE_KHR) {
         const EGLint attribs[] = {
             EGL_WIDTH, EGLint(m_captureWidth),
             EGL_HEIGHT, EGLint(m_captureHeight),
@@ -498,8 +510,10 @@ bool VideoDecoder::Latch(DecodedFrameInfo& out) {
             return false;
         }
     }
-    glBindTexture(GL_TEXTURE_EXTERNAL_OES, m_texture);
-    pImageTargetTexture(GL_TEXTURE_EXTERNAL_OES, pic.image);
+    if (!GraphicsIsVulkan()) {
+        glBindTexture(GL_TEXTURE_EXTERNAL_OES, m_texture);
+        pImageTargetTexture(GL_TEXTURE_EXTERNAL_OES, pic.image);
+    }
 
     // The picture shown before this one is still being read by the frame in flight; the one
     // before that is free again.

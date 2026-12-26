@@ -10,6 +10,7 @@
 #include <sys/system_properties.h>
 #include <unistd.h>
 
+#include "../gfx/vk/vkgl.h"
 #include "rc/platform.h"
 
 namespace rv {
@@ -93,7 +94,7 @@ DecoderCaps VideoDecoder::Capabilities() {
 }
 
 bool VideoDecoder::Init(rc::VideoCodec codec, int width, int height, float fps) {
-    LoadEglProcs();
+    if (!GraphicsIsVulkan()) LoadEglProcs();
     m_codec = codec;
     m_width = width;
     m_height = height;
@@ -346,42 +347,47 @@ bool VideoDecoder::Latch(DecodedFrameInfo& out) {
     }
     AHardwareBuffer* hb = nullptr;
     AImage_getHardwareBuffer(image, &hb);
-    if (!hb || !pCreateImage) {
+    const bool vulkan = GraphicsIsVulkan();
+    if (!hb || (!vulkan && !pCreateImage)) {
         Warn("a decoded picture has no hardware buffer to show");
         AImage_delete(image);
         return false;
     }
-    const EGLint attribs[] = {EGL_IMAGE_PRESERVED_KHR, EGL_TRUE, EGL_NONE};
-    EGLImageKHR egl = pCreateImage(eglGetCurrentDisplay(), EGL_NO_CONTEXT, EGL_NATIVE_BUFFER_ANDROID,
-                                   pGetNativeClientBuffer(hb), attribs);
-    if (egl == EGL_NO_IMAGE_KHR) {
-        Warn("couldn't turn a decoded picture into a texture");
-        AImage_delete(image);
-        return false;
+    EGLImageKHR egl = EGL_NO_IMAGE_KHR;
+    if (vulkan) {
+        // The buffer as a Vulkan image behind the same texture, imported once per buffer.
+        if (!vkgl::SetExternalBuffer(m_texture, hb)) {
+            Warn("couldn't turn a decoded picture into a texture (Vulkan couldn't import its buffer)");
+            AImage_delete(image);
+            return false;
+        }
+    } else {
+        const EGLint attribs[] = {EGL_IMAGE_PRESERVED_KHR, EGL_TRUE, EGL_NONE};
+        egl = pCreateImage(eglGetCurrentDisplay(), EGL_NO_CONTEXT, EGL_NATIVE_BUFFER_ANDROID, pGetNativeClientBuffer(hb), attribs);
+        if (egl == EGL_NO_IMAGE_KHR) {
+            Warn("couldn't turn a decoded picture into a texture");
+            AImage_delete(image);
+            return false;
+        }
+        glBindTexture(GL_TEXTURE_EXTERNAL_OES, m_texture);
+        pImageTargetTexture(GL_TEXTURE_EXTERNAL_OES, egl);
     }
-    glBindTexture(GL_TEXTURE_EXTERNAL_OES, m_texture);
-    pImageTargetTexture(GL_TEXTURE_EXTERNAL_OES, egl);
 
     // Hardware decoders pad their buffers (e.g. 1080 -> 1088 rows, or the width to the
     // GPU's alignment). The texture covers the whole buffer, so sample only the
-    // visible crop rectangle. Edges that border padding are pulled in by half a
-    // texel so bilinear filtering never blends in the padding.
+    // visible crop rectangle (VideoCrop).
     AHardwareBuffer_Desc desc{};
     AHardwareBuffer_describe(hb, &desc);
     AImageCropRect crop{0, 0, int32_t(desc.width), int32_t(desc.height)};
     if (AImage_getCropRect(image, &crop) != AMEDIA_OK || crop.right <= crop.left || crop.bottom <= crop.top)
         crop = {0, 0, int32_t(desc.width), int32_t(desc.height)};
     if (desc.width && desc.height) {
-        const float W = float(desc.width), H = float(desc.height);
-        const float x0 = (crop.left + (crop.left > 0 ? 0.5f : 0.f)) / W;
-        const float y0 = (crop.top + (crop.top > 0 ? 0.5f : 0.f)) / H;
-        const float x1 = (crop.right - (uint32_t(crop.right) < desc.width ? 0.5f : 0.f)) / W;
-        const float y1 = (crop.bottom - (uint32_t(crop.bottom) < desc.height ? 0.5f : 0.f)) / H;
-        const float next[4] = {x0, y0, x1 - x0, y1 - y0};
-        if (std::memcmp(next, m_crop, sizeof(next)) != 0) {
+        VideoCrop next;
+        next.Set(float(desc.width), float(desc.height), float(crop.left), float(crop.top), float(crop.right), float(crop.bottom));
+        if (!(next == m_crop)) {
             RC_LOGI("Decoder output %ux%u, visible %d,%d-%d,%d", desc.width, desc.height, crop.left, crop.top,
                     crop.right, crop.bottom);
-            std::memcpy(m_crop, next, sizeof(next));
+            m_crop = next;
         }
     }
 

@@ -47,14 +47,47 @@ relative to its own path.
 The version comes from the `VERSION` file in the repository root. Configuring
 stamps it into `pc/streamer/src/version.h`, and `install.ps1` and Gradle read it.
 
-### RinCast XR (not in this release)
-RinCast XR, the OpenXR runtime in `pc/runtime-openxr`, and its test app
-`tools/xr-smoke` aren't in the public repository or in release builds, because
-they depend on Meta LibOVR and Microsoft GameInput, which can't be redistributed
-here. If you have a local copy, build it with `-DRINCAST_BUILD_OPENXR=ON`
-(`build-all.ps1 -OpenXR`). The output goes to `build\pc\bin\Release\openxr`.
+### RinCast XR and the Oculus bridge
+RinCast XR (the OpenXR runtime in `pc/runtime-openxr`) and the Oculus bridge
+(`pc/runtime-oculus`) build against a few things this repository doesn't carry:
+
+| What | Why it isn't here |
+|---|---|
+| Meta's Oculus PC SDK 1.64: the LibOVR headers and loader shim | Meta's SDK licence |
+| Microsoft GameInput | Microsoft's licence |
+| RiftLift, at a fixed commit: its Oculus bridge is built unchanged | Another project's code, MIT |
+| Microsoft Detours and the Khronos OpenXR SDK (for its loader) | Only pinned here |
+
+`scripts\fetch-deps.ps1 -Xr` downloads them into `deps\`, each at a fixed version and checked
+against a SHA-256 or a commit. `build-all.ps1` runs it for you; it needs Git. When you configure
+with CMake yourself and `deps\` doesn't have them, both are left out with a warning; so does
+`-DRINCAST_BUILD_OPENXR=OFF` (`build-all.ps1 -NoOpenXR`).
+
+The output goes to `build\pc\bin\Release\openxr` and `...\oculus`. The streamer finds both
+next to itself or, in a build tree, one folder up.
+
+The runtime loads its backend as `rincast-ovr64_1.dll`, not under LibOVR's usual name
+`LibOVRRT64_1.dll`: inside an Oculus game the bridge answers every load of that name with
+itself, and the runtime would call the bridge that is calling it.
 
 ### Developer tools
+- **clarity-bench.** Measures how much of a game's detail reaches the headset's display, and
+  where it is lost. It draws a test scene (text, fine lines, a resolution star) the way a game
+  would, runs it through the streamer's own steps (the SteamVR driver's scaling, foveated
+  encoding, colour conversion, the encoder), decodes it with ffmpeg and resamples it the way
+  the headset and its compositor do. It prints PSNR, SSIM and how much fine contrast is left
+  against the same scene drawn straight at the display's pixels, for the middle of the view and
+  22 and 40 degrees to the side, and with `--out <folder>` writes the pictures. Needs ffmpeg on
+  the PATH. `clarity-bench --scale 1.0 --ss 1.22 --foveated` is a 100% stream with SteamVR at
+  150%; `--old-shrink --no-snap --old-crop --padded` show what 1.2.x did. `--layer 1.5` is the
+  headset's Upscaling, and `--step 1,1` moves the scene a display pixel a frame and adds a
+  shimmer figure, so that a setting isn't judged by still frames alone.
+  The scaling it measures is the SteamVR driver's own shader (`pc/common/layer_blit.h`).
+- **xr-smoke.** A minimal OpenXR app that drives RinCast XR directly.
+- **oculus-smoke.** A minimal Oculus PC SDK app, for testing the Oculus bridge without a game:
+  `oculus\rincast-oculus-launch.exe oculus-smoke.exe` opens a session and writes what the
+  headset reports to `oculus-smoke.log`. To test against a build tree without changing the
+  PC's active runtime, set `XR_RUNTIME_JSON` to that tree's `openxr\rincast-openxr.json` first.
 - **headset-sim.** Connects to a running streamer like a headset would: it handshakes, asks for desktop or VR, and writes decoded frame statistics and dumps. Use it to test the PC side without a Quest.
   `--drop-every N` throws away every Nth frame, as if lost on the network. The tool then recovers the way the headset does, counts how each loss was resolved (recovery frame or keyframe), and writes exactly what a decoder would have been given, so you can check the output with `ffmpeg -v error -i stream1.h265 -f null -`.
   - `--vr` also asks the streamer to launch SteamVR, and at the end prints the PC side of the VR latency: tracking sample → game frame, encode, and send.
@@ -73,6 +106,26 @@ here. If you have a local copy, build it with `-DRINCAST_BUILD_OPENXR=ON`
                [--out <bitstream>] [--yuv <nv12 input>]
   ```
   Decode `--out` with ffmpeg (`-f obu` for AV1) to check it. `--yuv` writes the encoder input, for `psnr` comparisons.
+- **gfx-parity** (`headset/tests/gfx-parity`, built on Linux) runs the headset app's own renderers
+  on OpenGL ES and on Vulkan and compares the pictures: menus, windows, skies, hands, and the
+  video shaders with sharpening, upscaling, foveation and frame generation. Mesa's software
+  renderers are enough, so it runs on any Linux PC or in WSL, and with Khronos' validation layer
+  installed (`vulkan-validationlayers`) every Vulkan call is checked as well:
+  ```sh
+  sudo apt install cmake ninja-build libegl-dev libgles-dev libvulkan-dev mesa-vulkan-drivers vulkan-validationlayers
+  cmake -S headset/tests/gfx-parity -B build/gfx-parity -G Ninja && cmake --build build/gfx-parity
+  cd build/gfx-parity
+  ./gfx-parity sources                  # no OpenGL ES call in the app that Vulkan doesn't carry out
+  LIBGL_ALWAYS_SOFTWARE=1 ./gfx-parity gl out/gl
+  ./gfx-parity vulkan out/vulkan        # fails on anything the validation layer reports
+  ./gfx-parity compare out/gl out/vulkan
+  ```
+  Run it after changing a renderer, a shader or anything in `gfx/vk`. The whole app can be run on
+  Vulkan on a PC too, against [Monado](https://monado.freedesktop.org) with no headset and no
+  window: build `headset/linux` for the PC, start `XRT_COMPOSITOR_NULL=1 monado-service` (with its
+  standard input left open, it waits on it), and start `rincast-frame` with
+  `XR_RUNTIME_JSON` naming Monado's `openxr_monado.json` and
+  `VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation`.
 - **assetbaker.** Bakes the SDF text and icon atlases used by the headset UI (`headset/app/src/main/assets/ui`).
   An optional fifth argument is a charset file: every character in it that Inter doesn't cover is baked
   from Noto Sans SC in the same fonts dir. The charset (`assets/ui/charset.txt`) holds the non-ASCII
@@ -161,6 +214,10 @@ Quest 1. `quest1` (`app\build\outputs\apk\quest1\...`) also carries Meta's own O
 Quest 1's last Horizon OS needs, from Meta's OpenXR Mobile SDK 64 (downloaded into `deps/meta`,
 43 MB, on its first build), and lists the Quest 1 among its devices. Both have the same package
 name and version, so either installs over the other.
+
+For drawing with Vulkan the app carries glslang, Khronos' shader compiler: its first build
+downloads glslang 16.2.0 into `deps/glslang` (4 MB, checked against a fixed SHA-256) and builds
+it with the app, which adds about 2 MB to the app's library.
 
 The native code lives in `app/src/main/cpp` and pulls in `shared/`. The APK carries two
 OpenXR loaders, and the app opens one when it starts (`app/src/main/cpp/xr/xr_loader.cpp`):
@@ -306,22 +363,41 @@ the folder contains the `.rincast-install` marker the installer leaves there.
    can run it. It builds everything, tags the commit `v<version>` and publishes the release.
    Tick **draft** to check it on GitHub before publishing.
 
-The Windows package is built on `windows-2022` and the universal macOS zip on a `macos-15`
-runner; the macOS job passes its zip to the release job as an artifact, so both are published
-together with the APKs, the server binaries and `SHA256SUMS.txt`. The macOS build needs no
-secrets: the streamer is a command-line program whose permissions are runtime TCC grants,
-not signing entitlements. Notarising a Gatekeeper-friendly download would need a Developer ID
-certificate and `notarytool` credentials. If either build fails, no release is published.
+To try all of that without releasing, run **Actions > Release test** on any branch, or push a branch
+named `release-test/<anything>`. It uses the same `release-build.yml`, signing included, but creates
+no tag and no release; the files are in the run's `release-files` artifact for a day.
+
+The Windows package, the APKs and the server binaries are built on `windows-2022`.
+`.github/workflows/packages.yml` builds the macOS zip (`macos-15`), the Steam Frame package (an ARM64
+runner, in Steam's Sniper SDK) and the Linux streamer, and hands them over as artifacts, so everything
+is published together with `SHA256SUMS.txt`. If any build fails, no release is published. The
+Linux streamer is built but not published: it can't stream yet ([LINUX.md](LINUX.md)). The macOS
+build needs no secrets: the streamer is a command-line program whose permissions are runtime TCC
+grants, not signing entitlements. Notarising a Gatekeeper-friendly download would need a Developer ID
+certificate and `notarytool` credentials.
 
 The workflow stops before building if the tag already exists, if `CHANGELOG.md` has no section
 for the version or still says "unreleased", or if the APK signing secrets are missing (unless
 **Allow a debug-signed APK** is ticked). The Android version code comes from `VERSION` too.
 
-`.github/workflows/ci.yml` builds and tests every commit on every branch and every pull request,
-including a macOS build and release package on a macOS runner.
+`.github/workflows/ci.yml` builds and tests every commit on every branch and every pull request, and
+**Actions > CI > Run workflow** does it for any branch by hand. Each run keeps every version as an
+artifact for 7 days:
+
+| Artifact | Contents |
+|---|---|
+| `RinCast-windows-x64` | the setup program and the zip |
+| `RinCast-android-debug` | the debug-signed APKs (Quest, PICO and Galaxy XR; Quest 1) |
+| `RinCast-steam-frame-arm64` | the Steam Frame's native app |
+| `RinCast-macos-universal` | the macOS streamer |
+| `RinCast-linux-x64-preview` | the Linux streamer, which can't stream yet |
+| `rincast-server` | the server for Windows and Linux (x86-64, ARM64) |
+
+CI also builds the audio driver, but keeps nothing of it: Windows won't load it unsigned.
 
 To build the same files locally, run `build-all.ps1 -Package`. It writes
 `RinCast-<version>-windows-x64.zip`, `RinCast-<version>.apk`, the versioned server
 binaries and `SHA256SUMS.txt` to `dist`. It needs the signing variables above, or
 `-DebugApk` for a test build. On a Mac, `scripts/build-mac.sh` writes
-`RinCast-<version>-macos-universal.zip` to the same `dist` folder.
+`RinCast-<version>-macos-universal.zip` to the same `dist` folder; `scripts/build-linux.sh` and
+`headset/linux/build.sh --package` do the same for Linux and the Steam Frame.

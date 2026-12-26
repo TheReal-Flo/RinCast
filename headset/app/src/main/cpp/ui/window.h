@@ -60,7 +60,7 @@ struct Window {
 
     // Video content (kind == Video)
     GLuint videoTexture = 0;
-    float videoCrop[4] = {0, 0, 1, 1};  // visible part of the decoder buffer
+    VideoCrop videoCrop;  // where the picture is in the decoder's buffer
     bool videoReady = false;
 
     float HeightM() const { return widthM * aspect; }

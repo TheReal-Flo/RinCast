@@ -209,6 +209,15 @@ Datagrams to the rendezvous start with `"RCRV"` followed by JSON:
 - **Path upgrade:** during the session the headset keeps offering the PC's better-ranked addresses (same LAN beats a direct internet path, which beats a VPN overlay). When the PC answers one with its `Welcome`, the headset switches to it, and the PC follows the authenticated traffic.
 - **Failure:** if no path works within 30 s, the connection fails with an explanation. There is no relay fallback.
 
+## Interleaved parity
+A parity packet over consecutive fragments brings back one of them, but Wi-Fi loses packets in
+bursts. A headset that sends `"fecInterleave": true` in `decoders` gets parity spread over the
+frame instead: with `G = ceil(fragmentCount / fecGroupSize)` groups, group `g` is the fragments
+`g`, `g + G`, `g + 2G`, … and all `G` parity packets follow the last fragment. Any burst of up to
+`G` packets can then be repaired, with no more data than before. Such fragments carry frame flag
+bit 5 (`kVideoFecInterleaved`), such parity packets bit 15 of `groupIndex`
+(`kParityInterleaved`). A frame with one group is sent the plain way.
+
 ## Bitrate control
 Each `VideoFeedback` carries `queueDelayMs`: how much later the first fragment of the
 frames of the last report arrived after the PC sent them (`pcEncodeEndNs` in the frame
@@ -223,11 +232,15 @@ was faster than the path. The PC adapts each stream's bitrate:
   half per step. While the bitrate is below what arrives, the queue is draining, so the PC
   waits instead of cutting further.
 - **Raise by 5 % + 0.5 Mbit/s** every 500 ms while the delay stays under 5 ms, starting 2 s
-  after the last cut.
+  after the last cut; by 2.5 % + 0.25 Mbit/s every second between 5 and 10 ms, starting 4 s
+  after it.
+
+The rate that arrives counts as if the stream had used all of its bitrate: a plain picture or
+a slow game sends less, which says nothing about the path.
 
 Remote sessions start at 12 Mbit/s for VR and 8 Mbit/s shared between the monitors (at least
-3 per monitor), then probe upward. Their frames are paced at 1.5 times the bitrate instead of
-being sent in one burst, which shallow internet queues would drop.
+3 per monitor), then probe upward. Frames are paced at 1.5 times the bitrate on every path
+instead of being sent in one burst, which access points and shallow internet queues would drop.
 
 Below about 0.03 bits per pixel (0.05 on the desktop) a stream sends every second frame with
 twice the bits; it returns to the full rate above 0.05 (0.08). The headset keeps reprojecting

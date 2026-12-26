@@ -25,7 +25,8 @@ struct DesktopStreamConfig {
     int fecPercent = 5;
     bool adaptive = true;
     uint32_t startBitrateKbps = 0;  // adaptive: where to start (0 = at bitrateKbps)
-    bool pace = false;              // internet paths: no bursts
+    bool pace = false;              // no bursts
+    bool fecInterleave = false;     // the headset can take interleaved parity
     bool adaptiveQuant = true;
 };
 

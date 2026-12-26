@@ -120,7 +120,7 @@ void WindowManager::Draw(SceneRenderer& scene) {
             } else if (w->videoReady) {
                 p.source = PanelSource::External;
                 p.texture = w->videoTexture;
-                std::memcpy(p.crop, w->videoCrop, sizeof(p.crop));
+                p.crop = w->videoCrop;
                 scene.Panel(p);
             } else {
                 // Placeholder while the first frame arrives.

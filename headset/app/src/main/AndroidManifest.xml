@@ -6,6 +6,8 @@
          One package for Meta Quest, PICO and Android XR (Samsung Galaxy XR): each reads its own
          entries and ignores the others'. -->
     <uses-feature android:glEsVersion="0x00030001" android:required="true" />
+    <!-- Vulkan 1.1 where OpenGL ES isn't what the headset's runtime takes (or it is asked for). -->
+    <uses-feature android:name="android.hardware.vulkan.version" android:version="0x401000" android:required="false" />
     <uses-feature android:name="android.hardware.vr.headtracking" android:required="true" android:version="1" />
     <uses-feature android:name="oculus.software.handtracking" android:required="false" />
     <uses-feature android:name="com.oculus.feature.PASSTHROUGH" android:required="false" />

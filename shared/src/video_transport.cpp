@@ -30,6 +30,11 @@ size_t VideoPacketizer::SendFrame(uint8_t streamId, VideoCodec codec, uint8_t fr
     uint8_t group = 0;
     if (m_fecPercent > 0) group = uint8_t(std::clamp(100 / m_fecPercent, 2, 64));
 
+    // Not worth it for a single group, and a group index has to fit beside its flag.
+    const size_t groups = VideoFecGroups(uint32_t(count), group);
+    const bool interleave = m_interleave && groups > 1 && groups < kParityInterleaved;
+    if (interleave) frameFlags |= kVideoFecInterleaved;
+
     VideoFragmentHeader h{};
     h.streamId = streamId;
     h.codec = uint8_t(codec);
@@ -40,11 +45,24 @@ size_t VideoPacketizer::SendFrame(uint8_t streamId, VideoCodec codec, uint8_t fr
     h.frameSize = uint32_t(total);
 
     std::vector<uint8_t> parity;
-    if (group) parity.assign(fragPayload, 0);
+    if (group) parity.assign(fragPayload * (interleave ? groups : 1), 0);
     size_t sent = 0;
     const size_t lastSize = total - (count - 1) * fragPayload;
     const int64_t paceStart = m_pacingKbps ? NowNs() : 0;
     const double nsPerByte = m_pacingKbps ? 8e6 / m_pacingKbps : 0;
+
+    const auto sendParity = [&](size_t index, const uint8_t* data) {
+        VideoParityHeader ph{};
+        ph.streamId = streamId;
+        ph.fecGroupSize = group;
+        ph.groupIndex = uint16_t(index | (interleave ? kParityInterleaved : 0));
+        ph.frameIndex = frameIndex;
+        ph.fragmentCount = uint16_t(count);
+        ph.lastFragmentSize = uint16_t(lastSize);
+        ph.frameSize = uint32_t(total);
+        m_connection->Send2(PacketType::VideoParity, &ph, sizeof(ph), data, fragPayload);
+        sent++;
+    };
 
     for (size_t i = 0; i < count; i++) {
         const size_t offset = i * fragPayload;
@@ -57,27 +75,18 @@ size_t VideoPacketizer::SendFrame(uint8_t streamId, VideoCodec codec, uint8_t fr
         m_connection->Send2(PacketType::Video, &h, sizeof(h), m_frame.data() + offset, len);
         sent++;
         if (group) {
-            for (size_t b = 0; b < len; b++) parity[b] ^= m_frame[offset + b];
-            const bool groupEnd = ((i + 1) % group == 0) || (i + 1 == count);
+            uint8_t* p = parity.data() + (interleave ? (i % groups) * fragPayload : 0);
+            for (size_t b = 0; b < len; b++) p[b] ^= m_frame[offset + b];
+            const bool groupEnd = !interleave && (((i + 1) % group == 0) || (i + 1 == count));
             if (groupEnd) {
-                VideoParityHeader ph{};
-                ph.streamId = streamId;
-                ph.fecGroupSize = group;
-                ph.groupIndex = uint16_t(i / group);
-                ph.frameIndex = frameIndex;
-                ph.fragmentCount = uint16_t(count);
-                ph.lastFragmentSize = uint16_t(lastSize);
-                ph.frameSize = uint32_t(total);
                 // Only send parity when the group has more than one member.
-                const size_t groupMembers = i - size_t(ph.groupIndex) * group + 1;
-                if (groupMembers > 1) {
-                    m_connection->Send2(PacketType::VideoParity, &ph, sizeof(ph), parity.data(), fragPayload);
-                    sent++;
-                }
+                if (i % group > 0) sendParity(i / group, parity.data());
                 std::fill(parity.begin(), parity.end(), uint8_t(0));
             }
         }
     }
+    if (interleave)
+        for (size_t g = 0; g < groups; g++) sendParity(g, parity.data() + g * fragPayload);
     return sent;
 }
 
@@ -119,13 +128,15 @@ void VideoReassembler::HandleFragment(const uint8_t* payload, size_t size) {
     }
     // Not only for a new assembly: a parity packet may have created it (reordering).
     a.codec = VideoCodec(h.codec);
-    a.flags = h.frameFlags;
+    a.flags = h.frameFlags & ~kVideoFecInterleaved;
+    a.interleaved = h.frameFlags & kVideoFecInterleaved;
     if (h.fragmentIndex == 0 || h.fragmentIndex + 1 < h.fragmentCount) a.fragmentPayload = std::max(a.fragmentPayload, len);
     if (a.present[h.fragmentIndex]) return;
     a.fragments[h.fragmentIndex].assign(data, data + len);
     a.present[h.fragmentIndex] = true;
     a.received++;
-    if (a.fecGroupSize) TryRecover(h.frameIndex, a, uint16_t(h.fragmentIndex / a.fecGroupSize));
+    if (a.fecGroupSize) TryRecover(h.frameIndex, a, uint16_t(a.interleaved ? h.fragmentIndex % VideoFecGroups(a.fragmentCount, a.fecGroupSize)
+                                                                             : h.fragmentIndex / a.fecGroupSize));
     TryComplete(h.frameIndex);
 }
 
@@ -146,18 +157,21 @@ void VideoReassembler::HandleParity(const uint8_t* payload, size_t size) {
         a.firstNs = NowNs();
     }
     a.fragmentPayload = std::max(a.fragmentPayload, size - sizeof(h));
-    a.parity[h.groupIndex].assign(payload + sizeof(h), payload + size);
-    TryRecover(h.frameIndex, a, h.groupIndex);
+    a.interleaved = h.groupIndex & kParityInterleaved;
+    const uint16_t group = h.groupIndex & ~kParityInterleaved;
+    a.parity[group].assign(payload + sizeof(h), payload + size);
+    TryRecover(h.frameIndex, a, group);
     TryComplete(h.frameIndex);
 }
 
 void VideoReassembler::TryRecover(uint32_t frameIndex, Assembly& a, uint16_t group) {
     auto it = a.parity.find(group);
     if (it == a.parity.end() || !a.fecGroupSize) return;
-    const size_t first = size_t(group) * a.fecGroupSize;
-    const size_t last = std::min<size_t>(first + a.fecGroupSize, a.fragmentCount);
+    const size_t step = a.interleaved ? VideoFecGroups(a.fragmentCount, a.fecGroupSize) : 1;
+    const size_t first = a.interleaved ? group : size_t(group) * a.fecGroupSize;
+    const size_t last = a.interleaved ? a.fragmentCount : std::min<size_t>(first + a.fecGroupSize, a.fragmentCount);
     int missing = -1;
-    for (size_t i = first; i < last; i++) {
+    for (size_t i = first; i < last; i += step) {
         if (!a.present[i]) {
             if (missing >= 0) return;  // more than one missing: can't recover
             missing = int(i);
@@ -165,7 +179,7 @@ void VideoReassembler::TryRecover(uint32_t frameIndex, Assembly& a, uint16_t gro
     }
     if (missing < 0) return;
     std::vector<uint8_t> rec = it->second;
-    for (size_t i = first; i < last; i++) {
+    for (size_t i = first; i < last; i += step) {
         if (int(i) == missing) continue;
         const auto& f = a.fragments[i];
         for (size_t b = 0; b < f.size() && b < rec.size(); b++) rec[b] ^= f[b];

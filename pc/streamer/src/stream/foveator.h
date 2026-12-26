@@ -23,10 +23,27 @@ class Foveator {
     // then: the eyes move within the fixed square, and pancake lenses are sharp far out.
     static constexpr float kFoveaSize = 0.45f;
     static constexpr float kFixedFoveaSize = 0.6f;
-    // The squeezed eye size for a full one: the fovea, and the rest at half density.
-    static uint32_t EncodedSize(uint32_t full, float fovea) {
-        const double size = full * (fovea + (1.0 - fovea) * 0.5);
+    // The fixed square for a stream `scale` times the panel's size: the larger the stream, the
+    // smaller the square, so the pixels go into the middle's detail instead. Not below half:
+    // without eye tracking the eyes would then reach its edge.
+    static float FixedFoveaSize(double scale) {
+        return float(std::clamp(2.0 / std::max(scale, 0.1) - 1.0, 0.5, double(kFixedFoveaSize)));
+    }
+    // The squeezed eye size for a full one: the fovea, and the rest at `density` (half, usually).
+    static uint32_t EncodedSize(uint32_t full, float fovea, float density = 0.5f) {
+        const double size = full * (fovea + (1.0 - fovea) * density);
         return std::max<uint32_t>(64, uint32_t(std::lround(size / 16)) * 16);
+    }
+    // Where the fovea may start along one axis (0..1 of the eye), nearest to `start`: where its
+    // pixels are whole pixels of the squeezed frame too. Anywhere else every pixel of the fovea
+    // is a mix of two, once squeezing and once more when the headset stretches the frame back,
+    // and the part that was to keep all its detail is the one that loses it.
+    static float SnapStart(float start, uint32_t full, uint32_t encoded, float fovea) {
+        const double density = (double(encoded) / full - fovea) / (1.0 - fovea);
+        const double unit = full * (1.0 - density);  // the fovea shifts by start * unit pixels
+        if (unit < 1.0) return start;
+        const double most = std::floor((1.0 - fovea) * unit) / unit;
+        return float(std::clamp(std::round(start * unit) / unit, 0.0, most));
     }
 
 #ifdef _WIN32

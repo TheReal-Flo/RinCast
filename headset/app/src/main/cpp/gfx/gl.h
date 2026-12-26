@@ -7,6 +7,8 @@
 #include <string>
 #include <vector>
 
+#include "gl_api.h"  // every OpenGL ES call below and in the app goes through it
+
 namespace rv {
 
 class Program {

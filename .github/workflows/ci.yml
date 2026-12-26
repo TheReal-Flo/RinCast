@@ -1,7 +1,10 @@
 name: CI
 
 # Every commit on every branch, and every pull request. Tags don't count as commits here.
+# Actions > CI > Run workflow does the same for any branch by hand. Every version is left as an
+# artifact of the run for a week, to try out; what users download comes from release.yml.
 on:
+  workflow_dispatch:
   push:
     branches: ['**']
   pull_request:
@@ -20,8 +23,17 @@ jobs:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/cache@v4
+        with:
+          path: deps
+          key: xr-${{ hashFiles('scripts/fetch-deps.ps1') }}
+      - name: Fetch what RinCast XR and the Oculus bridge build against
+        run: powershell -ExecutionPolicy Bypass -File scripts\fetch-deps.ps1 -Xr
       - name: Configure
         run: cmake -S pc -B build\pc -G "Visual Studio 17 2022" -A x64 -DRINCAST_CORE_TESTS=ON
+      - name: RinCast XR and the Oculus bridge were configured
+        run: |
+          if (-not (Test-Path build\pc\runtime-oculus)) { throw 'RINCAST_BUILD_OPENXR was turned off: a dependency is missing.' }
       - name: Build
         run: cmake --build build\pc --config Release --parallel
       - name: Steam audio installer tests
@@ -39,6 +51,17 @@ jobs:
           cmake --build build/headset-tests --config Release
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ctest --test-dir build/headset-tests -C Release --output-on-failure
+      # Packs what was built above, the way a release does.
+      - name: Package
+        run: powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1 -Package -Skip audio,headset,server
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RinCast-windows-x64
+          path: |
+            dist/RinCast-*-windows-x64.zip
+            dist/RinCast-*-Setup.exe
+          if-no-files-found: error
+          retention-days: 7
 
   audio-driver:
     name: Audio driver
@@ -50,7 +73,7 @@ jobs:
           path: deps
           key: wdk-${{ hashFiles('scripts/fetch-deps.ps1') }}
       - name: Fetch the WDK
-        run: powershell -ExecutionPolicy Bypass -File scripts\fetch-deps.ps1
+        run: powershell -ExecutionPolicy Bypass -File scripts\fetch-deps.ps1 -Wdk
       - name: Build
         run: |
           $wdk = (Get-ChildItem deps\packages -Directory -Filter 'Microsoft.Windows.WDK.x64.*' | Select-Object -Last 1).FullName
@@ -71,6 +94,24 @@ jobs:
           go-version-file: server/go.mod
           cache-dependency-path: server/go.sum
       - run: go test ./...
+      - name: Build for Windows and Linux
+        env:
+          CGO_ENABLED: 0
+        run: |
+          version=$(head -n 1 ../VERSION | tr -d '[:space:]')
+          mkdir -p ../dist
+          for target in windows-amd64.exe linux-amd64 linux-arm64; do
+            platform=${target%.exe}
+            GOOS=${platform%-*} GOARCH=${platform#*-} go build -trimpath -ldflags '-s -w' -o "../dist/rincast-server-$version-$target" .
+          done
+      - name: The Docker image builds
+        run: docker build -t rincast-server .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rincast-server
+          path: dist/rincast-server-*
+          if-no-files-found: error
+          retention-days: 7
 
   android:
     name: Headset app
@@ -88,35 +129,51 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --console=plain
+      # Debug-signed: a headset with a release installed has to uninstall that first.
+      - name: Name the APKs
+        run: |
+          version=$(head -n 1 VERSION | tr -d '[:space:]')
+          mkdir -p dist
+          cp headset/app/build/outputs/apk/standard/debug/app-standard-debug.apk "dist/RinCast-$version-debug.apk"
+          cp headset/app/build/outputs/apk/quest1/debug/app-quest1-debug.apk "dist/RinCast-$version-quest1-debug.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RinCast-android-debug
+          path: dist/RinCast-*.apk
+          if-no-files-found: error
+          retention-days: 7
 
-  linux:
-    name: Linux streamer (shared layer)
+  headset-graphics:
+    name: Headset graphics (OpenGL ES and Vulkan)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
-      # The session, server, settings and account code the Windows streamer shares with Linux and
-      # macOS, built with the Linux platform parts (docs/LINUX.md): a change that only compiles on
-      # Windows fails here, not later on someone's Linux PC or Mac.
-      - name: Install the build tools
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake ninja-build pkg-config libcurl4-openssl-dev
-      - name: Build
+      # The headset app draws with OpenGL ES calls on both graphics APIs; on Vulkan gfx/vk carries
+      # them out. gfx-parity runs the app's own renderers on each, on Mesa's software renderers,
+      # and compares the pictures, with Khronos' validation layer checking every Vulkan call.
+      - name: Install the build tools and Mesa's software renderers
+        run: >
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake ninja-build gcc-14 g++-14
+          libegl-dev libgles-dev libvulkan-dev libegl1 libgles2 libgl1-mesa-dri mesa-vulkan-drivers vulkan-validationlayers
+          libpulse-dev libcurl4-gnutls-dev
+      - name: Build gfx-parity
         run: |
-          cmake -S pc/linux -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build/linux
+          cmake -S headset/tests/gfx-parity -B build/gfx-parity -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_CXX_COMPILER=g++-14
+          cmake --build build/gfx-parity
+      - name: Every OpenGL ES call the app makes is one Vulkan carries out
+        run: build/gfx-parity/gfx-parity sources
+      # This has passed on a PC (Ubuntu 26.04, Mesa 26) and not yet on this runner: it reports
+      # without failing the run until it has been seen to pass here. Then take continue-on-error out.
+      - name: The same pictures on OpenGL ES and on Vulkan
+        continue-on-error: true
+        env:
+          LIBGL_ALWAYS_SOFTWARE: 1
+        run: |
+          cd build/gfx-parity
+          ./gfx-parity gl out/gl
+          ./gfx-parity vulkan out/vulkan
+          ./gfx-parity compare out/gl out/vulkan
 
-  macos:
-    name: macOS streamer
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v5
-      # Build and package only. Capture / input injection need TCC consents a headless
-      # runner can't grant, and hosted runners drop IPv6 link-local multicast, which
-      # core_tests.cpp's discovery check requires. Both work with --test on a real Mac.
-      - name: Build and package
-        run: bash scripts/build-mac.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: RinCast-macos-universal
-          path: dist/RinCast-*-macos-*.zip
-          if-no-files-found: error
-          retention-days: 7
+  packages:
+    name: Packages
+    uses: ./.github/workflows/packages.yml

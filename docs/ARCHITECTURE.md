@@ -15,7 +15,7 @@
              │ HTTPS + UDP 38720                    │ shared textures     │ shared textures
              ▼                                      ▼                     ▼
       RinCast server (Go)                     driver_rincast.dll    rincast-openxr.dll
-      accounts · devices · rendezvous         (SteamVR)             + LibOVRRT64_1.dll (RinCast XR)
+      accounts · devices · rendezvous         (SteamVR)             + rincast-ovr64_1.dll (RinCast XR)
 ```
 
 ## PC side
@@ -30,11 +30,12 @@
 
   All of them run in low-latency, infinite-GOP CBR mode with a VBV of one frame (two for desktop), so a frame never takes much longer than a frame interval to send. On NVENC:
   - **Split-frame encoding.** On GPUs with two or more NVENC engines, frames of 2560×1440 and larger (HEVC, AV1) are encoded by all engines together, in strips. On an RTX 5070 Ti, a 3664×1920 VR frame takes 2.1 ms instead of 3.5 ms.
-  - **Loss recovery.** HEVC and AV1 keep 8 reference frames. When the headset reports a loss, the streamer invalidates every frame after the last one the headset decoded (`NvEncInvalidateRefFrames`). The next frame is then a normal P-frame flagged `kVideoRecovery`, not a keyframe. AV1 can bridge 3 lost frames this way and HEVC 7; past that, NVENC falls back to an intra frame. Other encoders and H.264 send a keyframe. Repeated requests are ignored while an answer is already on its way.
-  - **Foveated encoding** (VR, on by default). A per-block QP offset, computed from each eye's field of view, raises the quantizer from 25° off the lens axis up to 50° and beyond. Rate control keeps the frame size, so those bits go to the centre.
+  - **Loss recovery.** HEVC and AV1 keep 8 reference frames. When the headset reports a loss, the streamer invalidates every frame after the last one the headset decoded (`NvEncInvalidateRefFrames`). The next frame is then a normal P-frame flagged `kVideoRecovery`, not a keyframe. AV1 can bridge 3 lost frames this way and HEVC 7; past that, NVENC falls back to an intra frame. AMF does the same for HEVC in VR with long-term references: every frame is kept in one of four slots, so it bridges up to 3 lost frames. Other encoders, H.264, and AV1 on AMF send a keyframe. Repeated requests are ignored while an answer is already on its way.
+  - **Foveated encoding** (VR, on by default). A per-block QP offset, computed from each eye's field of view, raises the quantizer from 15° off the lens axis up to 45° and beyond. Rate control keeps the frame size, so those bits go to the centre. A squeezed frame (`Foveator`) gets it too, by where each block ends up in the view (`FoveaLayout`), counted from the gaze when the eyes are tracked.
+  - **Two passes in VR** (H.264, HEVC; on by default). They make the encoder stop well short of its bitrate, so the streamer measures what comes out and asks for more, or less, until the frames use what was meant (`SpendBudget`). When encoding takes more than 80 % of a frame's time for 120 frames, the stream goes on without them.
 
-  AMF never adds CBR filler data, enforces the VBV and moves it with bitrate changes, and waits on `QueryOutput` instead of polling.
-- **VideoSender.** Splits frames into fragments sized to the MTU and adds XOR parity packets (FEC). The bitrate follows the queueing delay the headset measures (how much longer frames take to arrive than the quickest ones recently): when the stream is faster than the path, it cuts the bitrate below the rate that actually arrives before the router queue grows into a lag, then probes upward again. See [Bitrate control](PROTOCOL.md#bitrate-control).
+  AMF never adds CBR filler data, enforces the VBV and moves it with bitrate changes, uses the balanced preset (the speed preset for AV1 in VR, and when encoding is too slow), and waits on `QueryOutput` instead of polling.
+- **VideoSender.** Splits frames into fragments sized to the MTU and adds XOR parity packets (FEC), spread over the whole frame when the headset can take that ([Interleaved parity](PROTOCOL.md#interleaved-parity)). A VR frame may use up to 1.5 times its share of the bitrate when the game draws slower than the display refreshes (`FrameBudget`), and is then sent that much faster. The bitrate follows the queueing delay the headset measures (how much longer frames take to arrive than the quickest ones recently): when the stream is faster than the path, it cuts the bitrate below the rate that actually arrives before the router queue grows into a lag, then probes upward again. See [Bitrate control](PROTOCOL.md#bitrate-control).
 - **VR** (`vr/`, `stream/vr_stream`). The SteamVR driver or RinCast XR fills a ring of three shared D3D11 textures, protected by keyed mutexes, in the VR bridge (`pc/common/vr_bridge.h`). Each frame carries the pose it was rendered with, and that pose is sent to the headset with the frame. Tracking flows the other way through a seqlock in the same shared memory. The bridge survives a producer crash: abandoned mutexes are reclaimed and stuck slots are reset.
 - **SteamVR control.** Registers the driver with `vrpathreg`, launches SteamVR, switches the active OpenXR runtime (SteamVR or RinCast XR), and lists installed VR games from Steam's `appmanifest`/`localconfig.vdf` files.
 - **Audio.** The **Audio devices** setting picks a virtual device set: RinCast ("RinCast Speaker" and "RinCast Microphone"), Steam ("Steam Streaming Speakers" and "Steam Streaming Microphone"), Automatic (RinCast if installed, otherwise Steam) or the default devices. While a headset is connected, the streamer can make the chosen devices the Windows defaults and restores the previous ones on disconnect. It captures the speaker (or the default device) with WASAPI loopback and encodes it with Opus at 48 kHz in 10 ms frames. Microphone audio from the headset is decoded and rendered to the virtual microphone's render side ("RinCast Microphone Feed", or the render endpoint of "Steam Streaming Microphone"), and the driver loops it into the capture endpoint that apps record from. Virtual microphones copy raw audio from their render side to their capture side without converting, so the streamer gives both sides the same default format (48 kHz stereo) when they differ. Steam's ships as stereo 48 kHz / mono 44.1 kHz, which played the voice at less than half its pitch with 400+ ms of growing delay. `tools/audio-check` lists the devices and can verify that loopback.
@@ -52,9 +53,47 @@ Implements `IServerTrackedDeviceProvider` with an HMD (`IVRDisplayComponent` + `
 - **Haptics** are sent back through the bridge.
 
 ### RinCast XR (`pc/runtime-openxr`)
-Not in this release: this runtime is excluded from the public repository and from release builds, and is built only with `-DRINCAST_BUILD_OPENXR=ON`.
+A fork of VDXR. VDXR translates OpenXR to LibOVR. RinCast supplies its own LibOVR runtime, `rincast-ovr64_1.dll` (`ovr-backend/`), which reads tracking from the bridge and composites projection and quad layers into bridge slots. So OpenXR games stream without SteamVR. The runtime manifest `rincast-openxr.json` is registered under `HKLM\SOFTWARE\Khronos\OpenXR\1\AvailableRuntimes`.
 
-A fork of VDXR. VDXR translates OpenXR to LibOVR. RinCast supplies its own `LibOVRRT64_1.dll` (`ovr-backend/`), which reads tracking from the bridge and composites projection and quad layers into bridge slots. So OpenXR games stream without SteamVR. The runtime manifest `rincast-openxr.json` is registered under `HKLM\SOFTWARE\Khronos\OpenXR\1\AvailableRuntimes`.
+### Oculus bridge (`pc/runtime-oculus`)
+Games written for Meta's Oculus PC SDK ask for `LibOVRRT64_1.dll`, Meta's runtime. The bridge, `RiftLiftOpenXR64.dll`, is built unchanged from RiftLift (derived from Revive): it implements that DLL's API on OpenXR, so the game runs on whichever OpenXR runtime is active, RinCast XR or SteamVR. `rincast-oculus-launch.exe` starts the game with the bridge loaded into it (Detours); inside, the bridge answers the game's loads of Meta's runtime with itself.
+
+The streamer lists the games in the libraries of Meta's PC app (`games/oculus_games.cpp`: the `Libraries` registry key, then each library's `Manifests\*.json.mini`) next to the Steam ones and starts them through the launcher. Meta's app still has to be installed: games check their entitlement with its service. Only 64-bit games run.
+
+With RinCast XR active the path is game → bridge (LibOVR to OpenXR) → RinCast XR (OpenXR to LibOVR) → `rincast-ovr64_1.dll` → VR bridge. The backend has its own file name because the bridge intercepts every load of `LibOVRRT64_1.dll` in the game's process, the runtime's included.
+
+### Where the picture's detail goes
+A stream at 100% has the panel's pixel count, but the lenses magnify the middle of the picture:
+a Quest 3 shows about 25 pixels a degree there, and a 100% stream has 16. The headset's
+compositor stretches the difference, so the middle of the view is the softest part of an
+otherwise correct picture (`tools/clarity-bench` measures it: each step of resolution is worth
+2 dB or more). That holds while the encoder keeps up. In its simple scene it costs under 0.5 dB
+at 150 Mbps; in moving foliage it is the bigger loss by far.
+What the pipeline does about it:
+
+- Every step that could resample the picture does so only when it must. The game's picture is
+  copied pixel for pixel when SteamVR renders at the stream's size (always, when the stream
+  matches SteamVR's resolution: it then takes exactly SteamVR's size), and resized with a
+  Lanczos filter when it doesn't (`pc/common/layer_blit.h`). A foveated frame's full-detail
+  square starts on whole pixels of both the full and the squeezed frame
+  (`Foveator::SnapStart`). The headset draws the decoded picture into a layer of exactly its
+  size (`VideoCrop`).
+- Foveated encoding makes a higher resolution affordable: at 150% it encodes fewer pixels than
+  a plain 125% stream, with the middle of the view within 0.3 dB of a plain 150% one.
+- The headset sharpens the picture before the compositor stretches it (`kVideoFs` in
+  `scene.cpp`). Sharpening where the stretching happens would do far more (measured: 1.8 dB
+  against 0.3), but that is the compositor's stage; on a Quest the app asks it to.
+- With "Upscaling" on, the headset does most of the stretching itself: it enlarges the picture
+  into a layer of about 150% of the panel with a Catmull-Rom filter (`kEnlargeFs`), a far
+  better one than the compositor's single bilinear sample. A 100% stream comes out 1.3 dB
+  closer and shimmers less. It is off by default because it costs the headset's GPU.
+
+What the encoder is asked for matters in busy scenes. Measured on moving foliage at the same
+frame size (RTX 5070 Ti), two passes with the bitrate they leave unused asked back, and the
+steeper lens-based bit budget, are together worth 2.3 dB at 80 Mbps and 3.3 dB at 150 in the
+middle of the view with HEVC, for 0.3 to 1.5 dB less from about 25° above and below it and
+0.8 ms more encoding. AV1 gains nothing from two passes and 1.1 dB from the budget. Preset,
+split encoding and adaptive quantization change the picture by less than 0.1 dB.
 
 ### Audio driver (`pc/audio-driver`)
 A PortCls/WaveRT kernel driver derived from Microsoft's SimpleAudioSample. It is root-enumerated (`ROOT\RinCastAudio`) and exposes three endpoints:
@@ -67,7 +106,14 @@ A PortCls/WaveRT kernel driver derived from Microsoft's SimpleAudioSample. It is
 
 ## Headset app (`headset/app/src/main/cpp`)
 
-- `xr/`: instance, session and swapchains. It uses these extensions:
+- `xr/`: instance, session and swapchains, on OpenGL ES (`XR_KHR_opengl_es_enable`) or on Vulkan
+  (`XR_KHR_vulkan_enable2`, or `XR_KHR_vulkan_enable` where a runtime has only that). Which one
+  is decided when the app starts (`XrContext::Init`): the "Graphics" setting, or left to itself
+  OpenGL ES where the runtime takes it and Vulkan where it doesn't or the runtime is SteamVR; if
+  the first doesn't start, the other is tried. A choice made in the settings is on trial until
+  it has drawn for five seconds: if the app ended before that, the next start goes back to
+  choosing by itself (`App::Init`). For a developer, `adb shell setprop debug.rincast.graphics
+  vulkan` (or `gles`) picks one whatever the setting says. It uses these extensions:
   - `XR_FB_composition_layer_settings` for sharpening
   - `XR_KHR_composition_layer_cylinder`
   - `XR_FB_display_refresh_rate`
@@ -90,6 +136,23 @@ A PortCls/WaveRT kernel driver derived from Microsoft's SimpleAudioSample. It is
 - `media/`: `AMediaCodec` decodes into an `AImageReader` surface. The images are wrapped as `EGLImage` and sampled as external OES textures. AAudio handles playback and microphone capture.
 - `net/`: UDP discovery, the stream client (handshake, connection and reassembly) and the cloud client (device-code sign-in and connect requests).
 - `gfx/`: procedural skies and the hyperspace tunnel. Also the 2D UI renderer (SDF text and icons, rounded rects, shadows) and the 3D scene (panels, laser pointers).
+- `gfx/vk/`: Vulkan. The renderers above draw with OpenGL ES calls on both graphics APIs. Every
+  call they make goes through a table (`gfx/gl_api.h`) that points at the OpenGL ES library or at
+  `vkgl`, which carries the same calls out on Vulkan: textures become images, framebuffers render
+  passes, programs and the state set between draws pipelines. The shaders are the renderers' own
+  OpenGL ES sources, rewritten for Vulkan when a program is built and compiled with glslang
+  (`vk_shader.h` says how). One set of renderers and shaders is what keeps the two alike; what
+  differs is confined to `gfx/vk`, the session and swapchains in `xr/`, and how a decoded picture
+  becomes a texture in `media/` (an `AHardwareBuffer` or dmabuf imported as a Vulkan image with a
+  YCbCr conversion, instead of an `EGLImage`). An OpenGL ES call the table doesn't list would go
+  nowhere on Vulkan: `gfx-parity sources` checks for those, and `gfx-parity` draws with both and
+  compares (see [BUILDING.md](BUILDING.md)).
+
+  Two things are the other way round on Vulkan and are taken care of in `vkgl`, not in the
+  renderers. Rows: OpenGL's first row of an image is the picture's bottom, Vulkan's the top.
+  Images the app draws to and samples itself keep OpenGL's order; an OpenXR swapchain's are
+  drawn to flipped, with the viewport. Depth: clip space is rewritten from OpenGL's -1..1 to
+  Vulkan's 0..1 at the end of each vertex shader.
 - `ui/`: an immediate-mode widget toolkit and the 3D `WindowManager`. Windows can be moved by grabbing their handle bar, pushed and pulled with the thumbstick, and resized from the corners. They render into per-window render targets that are redrawn only when dirty.
 - `app/`: the `App` state machine (`Home → Connecting → Desktop ⇄ LaunchingVr → Vr`) and the window contents (`screens.cpp`).
 

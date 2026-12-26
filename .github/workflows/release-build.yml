@@ -1,0 +1,174 @@
+name: Release build
+
+# Everything a release consists of, built, signed and checked, but not published: the finished
+# files are left as the artifact "release-files". release.yml publishes them, release-test.yml
+# stops here, so what the test builds is what a release would.
+#
+# The Windows package, the APKs and the server are built here on Windows. packages.yml builds the
+# rest on runners of their own (macOS, Steam Frame, Linux). The Linux streamer is only built, not
+# part of the release: it can't stream yet (docs/LINUX.md).
+#
+# No Apple certificate is needed: the macOS streamer is a command-line program, and Screen
+# Recording / Accessibility are runtime TCC grants, not signing entitlements. Notarising a
+# Gatekeeper-friendly download would need a Developer ID certificate and notarytool credentials
+# (see pc/mac/README.md).
+on:
+  workflow_call:
+    inputs:
+      allow_debug_apk:
+        type: boolean
+        default: false
+    secrets:
+      RINCAST_KEYSTORE_BASE64:
+        required: false
+      RINCAST_KEYSTORE_PASSWORD:
+        required: false
+      RINCAST_KEY_ALIAS:
+        required: false
+      RINCAST_KEY_PASSWORD:
+        required: false
+    outputs:
+      apk_signed:
+        description: 'true when the APKs carry the release key'
+        value: ${{ jobs.build.outputs.apk_signed }}
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    name: Packages
+    uses: ./.github/workflows/packages.yml
+    with:
+      retention_days: 1
+
+  build:
+    name: Build, sign and check
+    needs: packages
+    runs-on: windows-2022
+    outputs:
+      apk_signed: ${{ env.APK_SIGNED }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Read the version
+        run: |
+          $version = (Get-Content VERSION -TotalCount 1).Trim()
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "VERSION must be major.minor.patch, got '$version'" }
+          Add-Content $env:GITHUB_ENV "RC_VERSION=$version"
+
+      - uses: actions/cache@v4
+        with:
+          path: deps
+          key: xr-${{ hashFiles('scripts/fetch-deps.ps1') }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install the NDK and CMake
+        run: |
+          & "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat" --install "ndk;27.3.13750724" "cmake;3.22.1"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # The signing key and its passwords only exist in the two steps below that need them:
+      # never in $GITHUB_ENV, never echoed, never under dist\ (which is what gets uploaded).
+      # The key file sits in the runner's temp folder and is deleted at the end of the job,
+      # whatever happens. GitHub masks the secrets' values in the log as well.
+      - name: Decode the signing key, if there is one
+        env:
+          KEYSTORE_BASE64: ${{ secrets.RINCAST_KEYSTORE_BASE64 }}
+          HAVE_PASSWORDS: ${{ secrets.RINCAST_KEYSTORE_PASSWORD != '' && secrets.RINCAST_KEY_ALIAS != '' && secrets.RINCAST_KEY_PASSWORD != '' }}
+          ALLOW_DEBUG_APK: ${{ inputs.allow_debug_apk }}
+        run: |
+          if ($env:KEYSTORE_BASE64 -and $env:HAVE_PASSWORDS -eq 'true') {
+            $path = Join-Path $env:RUNNER_TEMP 'rincast-release.keystore'
+            # Line breaks or spaces from copying the text around aren't part of the key.
+            $b64 = $env:KEYSTORE_BASE64 -replace '\s', ''
+            try { $bytes = [Convert]::FromBase64String($b64) }
+            catch { throw 'RINCAST_KEYSTORE_BASE64 is not valid base64. Upload it again (see docs/BUILDING.md).' }
+            [IO.File]::WriteAllBytes($path, $bytes)
+            # Only the file's location, which isn't secret.
+            Add-Content $env:GITHUB_ENV "RINCAST_KEYSTORE=$path"
+            Add-Content $env:GITHUB_ENV 'APK_SIGNED=true'
+          } elseif ($env:ALLOW_DEBUG_APK -eq 'true') {
+            Write-Host 'No signing secrets; the APK will be debug-signed.'
+            Add-Content $env:GITHUB_ENV 'APK_SIGNED=false'
+          } else {
+            throw 'The signing secrets are missing. Add them, or run again with "Allow a debug-signed APK".'
+          }
+
+      - name: Build and package
+        env:
+          RINCAST_KEYSTORE_PASSWORD: ${{ env.APK_SIGNED == 'true' && secrets.RINCAST_KEYSTORE_PASSWORD || '' }}
+          RINCAST_KEY_ALIAS: ${{ env.APK_SIGNED == 'true' && secrets.RINCAST_KEY_ALIAS || '' }}
+          RINCAST_KEY_PASSWORD: ${{ env.APK_SIGNED == 'true' && secrets.RINCAST_KEY_PASSWORD || '' }}
+        run: |
+          $extra = if ($env:APK_SIGNED -eq 'true') { @() } else { @('-DebugApk') }
+          powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1 -Package -Skip audio @extra
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Delete the signing key
+        if: always()
+        run: |
+          $path = Join-Path $env:RUNNER_TEMP 'rincast-release.keystore'
+          if (Test-Path $path) { Remove-Item $path -Force }
+
+      # Built by packages.yml above; a release publishes every asset in one go.
+      - name: Download the macOS package
+        uses: actions/download-artifact@v4
+        with:
+          name: RinCast-macos-universal
+          path: dist
+      - name: Download the Steam Frame package
+        uses: actions/download-artifact@v4
+        with:
+          name: RinCast-steam-frame-arm64
+          path: dist
+
+      - name: Check what gets published
+        run: |
+          # Nothing secret may be among the uploads.
+          $leaks = Get-ChildItem dist -Recurse -File | Where-Object { $_.Extension -in '.keystore', '.jks', '.p12', '.pfx' }
+          if ($leaks) { throw "Signing material in dist: $($leaks.Name -join ', ')" }
+          # The packages from the other runners, with the version in their names.
+          foreach ($name in "RinCast-$env:RC_VERSION-macos-universal.zip", "RinCast-$env:RC_VERSION-steam-frame-arm64.tar.gz") {
+            if (-not (Test-Path "dist\$name")) { throw "dist has no $name." }
+          }
+          # A signed release must really be signed with the release key, not Android's debug key.
+          if ($env:APK_SIGNED -eq 'true') {
+            $apksigner = Get-ChildItem "$env:ANDROID_HOME\build-tools" -Directory | Sort-Object Name | Select-Object -Last 1
+            foreach ($name in "RinCast-$env:RC_VERSION.apk", "RinCast-$env:RC_VERSION-quest1.apk") {
+              $apk = Get-Item "dist\$name"
+              $certs = & (Join-Path $apksigner.FullName 'apksigner.bat') verify --print-certs $apk.FullName
+              if ($LASTEXITCODE -ne 0) { throw "$name's signature does not verify." }
+              if ($certs -match 'Android Debug') { throw "$name is signed with the debug key." }
+              "$name"; $certs | Select-String 'certificate DN|SHA-256'
+            }
+          }
+
+      # build-all.ps1 writes SHA256SUMS.txt for what it built; add the other packages so the
+      # checksum file covers everything in the release.
+      - name: Add the other packages to SHA256SUMS.txt
+        run: |
+          foreach ($name in "RinCast-$env:RC_VERSION-macos-universal.zip", "RinCast-$env:RC_VERSION-steam-frame-arm64.tar.gz") {
+            Add-Content dist\SHA256SUMS.txt "$((Get-FileHash "dist\$name" -Algorithm SHA256).Hash.ToLower())  $name" -Encoding Ascii
+          }
+
+      - name: Keep the finished files
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: |
+            dist/RinCast-${{ env.RC_VERSION }}*.zip
+            dist/RinCast-${{ env.RC_VERSION }}*.tar.gz
+            dist/RinCast-${{ env.RC_VERSION }}*.apk
+            dist/RinCast-${{ env.RC_VERSION }}-Setup.exe
+            dist/rincast-server-${{ env.RC_VERSION }}-*
+            dist/SHA256SUMS.txt
+            dist/LICENSE
+            dist/THIRD_PARTY_NOTICES.md
+          if-no-files-found: error
+          retention-days: 1

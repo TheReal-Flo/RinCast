@@ -7,6 +7,9 @@
 #include <mfidl.h>
 #include <mftransform.h>
 
+#include <algorithm>
+#include <vector>
+
 #include "encoder.h"
 #include "rc/platform.h"
 
@@ -76,6 +79,18 @@ ComPtr<IMFTransform> FindEncoder(ID3D11Device* device, rc::VideoCodec codec, boo
     return result;
 }
 
+const char* SettingName(const GUID& api) {
+    if (api == CODECAPI_AVLowLatencyMode) return "low latency";
+    if (api == CODECAPI_AVEncCommonRateControlMode) return "rate control";
+    if (api == CODECAPI_AVEncCommonMeanBitRate) return "bitrate";
+    if (api == CODECAPI_AVEncCommonBufferSize) return "buffer size";
+    if (api == CODECAPI_AVEncMPVDefaultBPictureCount) return "B-frames";
+    if (api == CODECAPI_AVEncMPVGOPSize) return "keyframe interval";
+    if (api == CODECAPI_AVEncCommonQualityVsSpeed) return "quality/speed";
+    if (api == CODECAPI_AVEncVideoForceKeyFrame) return "keyframe";
+    return "a setting";
+}
+
 class MfEncoder final : public VideoEncoder {
    public:
     ~MfEncoder() override {
@@ -115,8 +130,7 @@ class MfEncoder final : public VideoEncoder {
             SetCodecValue(CODECAPI_AVLowLatencyMode, VARIANT_TRUE, VT_BOOL);
             SetCodecValue(CODECAPI_AVEncCommonRateControlMode, eAVEncCommonRateControlMode_CBR, VT_UI4);
             SetCodecValue(CODECAPI_AVEncCommonMeanBitRate, config.bitrateKbps * 1000, VT_UI4);
-            // Even frame sizes for low latency, like the other encoders. Not all encoders take it.
-            SetCodecValue(CODECAPI_AVEncCommonBufferSize, uint32_t(config.bitrateKbps * 1000.0 / config.fps * (config.desktop ? 2 : 1)), VT_UI4);
+            SetCodecValue(CODECAPI_AVEncCommonBufferSize, BufferBytes(), VT_UI4);
             SetCodecValue(CODECAPI_AVEncMPVDefaultBPictureCount, 0, VT_UI4);
             SetCodecValue(CODECAPI_AVEncMPVGOPSize, 0, VT_UI4);
             SetCodecValue(CODECAPI_AVEncCommonQualityVsSpeed, config.desktop ? 50 : 0, VT_UI4);
@@ -195,11 +209,21 @@ class MfEncoder final : public VideoEncoder {
     }
 
     void SetBitrate(uint32_t kbps) override {
+        if (kbps == m_config.bitrateKbps) return;
         m_config.bitrateKbps = kbps;
-        if (m_codecApi) SetCodecValue(CODECAPI_AVEncCommonMeanBitRate, kbps * 1000, VT_UI4);
+        if (!m_codecApi) return;
+        // The buffer follows the bitrate, or a lowered bitrate would still allow frames sized for
+        // the old one.
+        SetCodecValue(CODECAPI_AVEncCommonMeanBitRate, kbps * 1000, VT_UI4);
+        SetCodecValue(CODECAPI_AVEncCommonBufferSize, BufferBytes(), VT_UI4);
     }
 
    private:
+    // One frame (two for desktops), for even frame sizes like the other encoders. In bytes.
+    uint32_t BufferBytes() const {
+        return uint32_t(m_config.bitrateKbps * 1000.0 / 8 / m_config.fps * (m_config.desktop ? 2 : 1));
+    }
+
     void SetCodecValue(const GUID& api, UINT32 value, VARTYPE type) {
         VARIANT v;
         VariantInit(&v);
@@ -208,7 +232,12 @@ class MfEncoder final : public VideoEncoder {
             v.boolVal = value ? VARIANT_TRUE : VARIANT_FALSE;
         else
             v.ulVal = value;
-        m_codecApi->SetValue(&api, &v);
+        const HRESULT hr = m_codecApi->SetValue(&api, &v);
+        // Not every encoder takes every setting. Said once each: the bitrate changes all the time.
+        if (FAILED(hr) && std::find(m_refused.begin(), m_refused.end(), api) == m_refused.end()) {
+            m_refused.push_back(api);
+            RC_LOGW("MF: the encoder refused %s = %u (%s)", SettingName(api), value, HResultString(hr).c_str());
+        }
     }
 
     bool PumpEvent(EncodedFrame& out) {
@@ -264,6 +293,7 @@ class MfEncoder final : public VideoEncoder {
     ComPtr<IMFTransform> m_transform;
     ComPtr<IMFMediaEventGenerator> m_events;
     ComPtr<ICodecAPI> m_codecApi;
+    std::vector<GUID> m_refused;
     ComPtr<IMFDXGIDeviceManager> m_deviceManager;
     bool m_providesSamples = true;
     DWORD m_outputBufferSize = 0;

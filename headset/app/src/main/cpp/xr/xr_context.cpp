@@ -8,12 +8,16 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <iterator>
 #include <ctime>
 #include <unistd.h>
 
 #include "rc/platform.h"
+#ifdef XR_USE_GRAPHICS_API_VULKAN
+#include "../gfx/vk/vkgl.h"
+#endif
 
 #define XR_CHECK(call)                                                                   \
     do {                                                                                 \
@@ -59,6 +63,22 @@ std::string RefreshRateOverride() {
     return {};
 #endif
 }
+
+// A switch for trying something out: "1" in a system property (adb shell setprop) on Android,
+// in an environment variable on Linux.
+[[maybe_unused]] bool DebugSwitch(const char* property, const char* variable) {
+#ifdef __ANDROID__
+    char value[PROP_VALUE_MAX] = {};
+    __system_property_get(property, value);
+    return value[0] == '1';
+#else
+    const char* value = std::getenv(variable);
+    return value && value[0] == '1';
+#endif
+}
+
+// Vulkan's raw sRGB writes (see CreateSession).
+[[maybe_unused]] bool RawSrgbAskedFor() { return DebugSwitch("debug.rincast.vulkan_raw_srgb", "RINCAST_VULKAN_RAW_SRGB"); }
 
 }  // namespace
 
@@ -125,8 +145,9 @@ bool XrContext::InitEgl() {
     return true;
 }
 
-bool XrContext::CreateInstance(android_app* app, const std::vector<const char*>& extra) {
+bool XrContext::CreateInstance(android_app* app, const std::vector<const char*>& extra, bool vulkan) {
     if (!xrloader::Load()) return false;
+    m_extensions.clear();
 #ifdef __ANDROID__
     auto initLoader = GetProc<PFN_xrInitializeLoaderKHR>(XR_NULL_HANDLE, "xrInitializeLoaderKHR");
     if (initLoader) {
@@ -142,19 +163,37 @@ bool XrContext::CreateInstance(android_app* app, const std::vector<const char*>&
     std::vector<XrExtensionProperties> props(count, {XR_TYPE_EXTENSION_PROPERTIES});
     xrEnumerateInstanceExtensionProperties(nullptr, count, &count, props.data());
 
-    const char* wanted[] = {XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME,
+    m_runtimeHasVulkan = false;
+#ifdef XR_USE_GRAPHICS_API_VULKAN
+    for (const auto& p : props)
+        m_runtimeHasVulkan |= !strcmp(p.extensionName, XR_KHR_VULKAN_ENABLE2_EXTENSION_NAME) ||
+                              !strcmp(p.extensionName, XR_KHR_VULKAN_ENABLE_EXTENSION_NAME);
+#endif
+    // One graphics API per instance: the runtime is told which by the extension that is on.
+    std::vector<const char*> all;
+    if (vulkan) {
+#ifdef XR_USE_GRAPHICS_API_VULKAN
+        all = {XR_KHR_VULKAN_ENABLE2_EXTENSION_NAME, XR_KHR_VULKAN_ENABLE_EXTENSION_NAME};
+#endif
+    } else {
+        all = {XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME,
+#ifndef __ANDROID__
+               XR_KHR_OPENGL_ENABLE_EXTENSION_NAME, XR_MNDX_EGL_ENABLE_EXTENSION_NAME,
+#endif
+        };
+    }
+    const char* wanted[] = {
 #ifdef __ANDROID__
                             XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME,
                             XR_KHR_ANDROID_THREAD_SETTINGS_EXTENSION_NAME,
-#else
-                            XR_KHR_OPENGL_ENABLE_EXTENSION_NAME,
-                            XR_MNDX_EGL_ENABLE_EXTENSION_NAME,
 #endif
                             XR_KHR_CONVERT_TIMESPEC_TIME_EXTENSION_NAME,
                             XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME,
                             XR_FB_PASSTHROUGH_EXTENSION_NAME,
                             XR_KHR_COMPOSITION_LAYER_CYLINDER_EXTENSION_NAME,
                             XR_FB_COMPOSITION_LAYER_SETTINGS_EXTENSION_NAME,
+                            XR_FB_SWAPCHAIN_UPDATE_STATE_EXTENSION_NAME,
+                            XR_FB_SWAPCHAIN_UPDATE_STATE_OPENGL_ES_EXTENSION_NAME,
                             XR_FB_COMPOSITION_LAYER_ALPHA_BLEND_EXTENSION_NAME,
                             XR_EXT_HAND_TRACKING_EXTENSION_NAME,
                             XR_FB_HAND_TRACKING_AIM_EXTENSION_NAME,
@@ -165,7 +204,7 @@ bool XrContext::CreateInstance(android_app* app, const std::vector<const char*>&
                             XR_EXT_LOCAL_FLOOR_EXTENSION_NAME,
                             XR_FB_COLOR_SPACE_EXTENSION_NAME,
                             XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME};
-    std::vector<const char*> all(std::begin(wanted), std::end(wanted));
+    all.insert(all.end(), std::begin(wanted), std::end(wanted));
     all.insert(all.end(), extra.begin(), extra.end());
     std::vector<const char*> enabled;
     for (const char* w : all) {
@@ -178,36 +217,59 @@ bool XrContext::CreateInstance(android_app* app, const std::vector<const char*>&
             }
         }
     }
-#ifdef __ANDROID__
-    if (!HasExtension(XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME)) {
-        RC_LOGE("Runtime lacks XR_KHR_opengl_es_enable");
-        return false;
-    }
-#else
+#ifndef __ANDROID__
     {
         std::string all;
         for (const auto& p : props) all += std::string(" ") + p.extensionName;
         RC_LOGI("Runtime extensions:%s", all.c_str());
     }
-    // RinCast draws with OpenGL ES (and its video shaders need ES's external textures). An
-    // EGL context reaches the runtime through XR_MNDX_egl_enable; if the runtime has no GL ES
-    // extension, the same context goes under XR_KHR_opengl_enable.
-    if (!HasExtension(XR_MNDX_EGL_ENABLE_EXTENSION_NAME)) {
-        RC_LOGE("Runtime lacks XR_MNDX_egl_enable: it can't take an EGL context");
-        return false;
-    }
-    m_glNotEs = !HasExtension(XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME);
-    if (m_glNotEs && !HasExtension(XR_KHR_OPENGL_ENABLE_EXTENSION_NAME)) {
-        RC_LOGE("Runtime has neither XR_KHR_opengl_es_enable nor XR_KHR_opengl_enable");
-        return false;
-    }
-    // Only one graphics API per instance.
-    const char* unused = m_glNotEs ? XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME : XR_KHR_OPENGL_ENABLE_EXTENSION_NAME;
-    std::erase_if(enabled, [&](const char* e) { return !strcmp(e, unused); });
-    std::erase_if(m_extensions, [&](const std::string& e) { return e == unused; });
-    RC_LOGI("Graphics: OpenGL ES context through XR_MNDX_egl_enable, as %s",
-            m_glNotEs ? "XR_KHR_opengl_enable (the runtime has no GL ES extension)" : "XR_KHR_opengl_es_enable");
 #endif
+    if (vulkan) {
+#ifdef XR_USE_GRAPHICS_API_VULKAN
+        if (!HasExtension(XR_KHR_VULKAN_ENABLE2_EXTENSION_NAME) && !HasExtension(XR_KHR_VULKAN_ENABLE_EXTENSION_NAME)) {
+            RC_LOGW("Runtime lacks XR_KHR_vulkan_enable2 and XR_KHR_vulkan_enable: no Vulkan");
+            return false;
+        }
+        // The newer of the two only, where the runtime has both (the older one instead with
+        // debug.rincast.vulkan_enable1 / RINCAST_VULKAN_ENABLE1, to try that way on a runtime
+        // that has both).
+        const bool both = HasExtension(XR_KHR_VULKAN_ENABLE2_EXTENSION_NAME) && HasExtension(XR_KHR_VULKAN_ENABLE_EXTENSION_NAME);
+        if (HasExtension(XR_KHR_VULKAN_ENABLE2_EXTENSION_NAME)) {
+            const char* unused = both && DebugSwitch("debug.rincast.vulkan_enable1", "RINCAST_VULKAN_ENABLE1") ? XR_KHR_VULKAN_ENABLE2_EXTENSION_NAME
+                                                                                                                 : XR_KHR_VULKAN_ENABLE_EXTENSION_NAME;
+            std::erase_if(enabled, [&](const char* e) { return !strcmp(e, unused); });
+            std::erase_if(m_extensions, [&](const std::string& e) { return e == unused; });
+        }
+        RC_LOGI("Graphics: Vulkan through %s", HasExtension(XR_KHR_VULKAN_ENABLE2_EXTENSION_NAME) ? "XR_KHR_vulkan_enable2" : "XR_KHR_vulkan_enable");
+#else
+        return false;
+#endif
+    } else {
+#ifdef __ANDROID__
+        if (!HasExtension(XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME)) {
+            RC_LOGW("Runtime lacks XR_KHR_opengl_es_enable: no OpenGL ES");
+            return false;
+        }
+        RC_LOGI("Graphics: OpenGL ES through XR_KHR_opengl_es_enable");
+#else
+        // An EGL context reaches the runtime through XR_MNDX_egl_enable; if the runtime has no
+        // GL ES extension, the same context goes under XR_KHR_opengl_enable.
+        if (!HasExtension(XR_MNDX_EGL_ENABLE_EXTENSION_NAME)) {
+            RC_LOGW("Runtime lacks XR_MNDX_egl_enable: it can't take an EGL context, so no OpenGL ES");
+            return false;
+        }
+        m_glNotEs = !HasExtension(XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME);
+        if (m_glNotEs && !HasExtension(XR_KHR_OPENGL_ENABLE_EXTENSION_NAME)) {
+            RC_LOGW("Runtime has neither XR_KHR_opengl_es_enable nor XR_KHR_opengl_enable: no OpenGL ES");
+            return false;
+        }
+        const char* unused = m_glNotEs ? XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME : XR_KHR_OPENGL_ENABLE_EXTENSION_NAME;
+        std::erase_if(enabled, [&](const char* e) { return !strcmp(e, unused); });
+        std::erase_if(m_extensions, [&](const std::string& e) { return e == unused; });
+        RC_LOGI("Graphics: OpenGL ES context through XR_MNDX_egl_enable, as %s",
+                m_glNotEs ? "XR_KHR_opengl_enable (the runtime has no GL ES extension)" : "XR_KHR_opengl_es_enable");
+#endif
+    }
     m_cylinder = HasExtension(XR_KHR_COMPOSITION_LAYER_CYLINDER_EXTENSION_NAME);
     m_layerSettings = HasExtension(XR_FB_COMPOSITION_LAYER_SETTINGS_EXTENSION_NAME);
     m_handTracking = HasExtension(XR_EXT_HAND_TRACKING_EXTENSION_NAME);
@@ -247,18 +309,30 @@ bool XrContext::CreateInstance(android_app* app, const std::vector<const char*>&
 }
 
 bool XrContext::CreateSession(bool preferStage) {
+    XrSessionCreateInfo sci{XR_TYPE_SESSION_CREATE_INFO};
+    sci.systemId = m_system;
+#ifdef XR_USE_GRAPHICS_API_VULKAN
+    XrGraphicsBindingVulkanKHR vulkanBinding{XR_TYPE_GRAPHICS_BINDING_VULKAN_KHR};
+    vulkanBinding.instance = m_vkInstance;
+    vulkanBinding.physicalDevice = m_vkPhysicalDevice;
+    vulkanBinding.device = m_vkDevice;
+    vulkanBinding.queueFamilyIndex = m_vkQueueFamily;
+    vulkanBinding.queueIndex = 0;
+#endif
 #ifdef __ANDROID__
-    auto getReqs = GetProc<PFN_xrGetOpenGLESGraphicsRequirementsKHR>(m_instance, "xrGetOpenGLESGraphicsRequirementsKHR");
-    XrGraphicsRequirementsOpenGLESKHR reqs{XR_TYPE_GRAPHICS_REQUIREMENTS_OPENGL_ES_KHR};
-    XR_CHECK(getReqs(m_instance, m_system, &reqs));
-
     XrGraphicsBindingOpenGLESAndroidKHR binding{XR_TYPE_GRAPHICS_BINDING_OPENGL_ES_ANDROID_KHR};
-    binding.display = m_display;
-    binding.config = m_config;
-    binding.context = m_context;
+    if (!m_vulkan) {
+        auto getReqs = GetProc<PFN_xrGetOpenGLESGraphicsRequirementsKHR>(m_instance, "xrGetOpenGLESGraphicsRequirementsKHR");
+        XrGraphicsRequirementsOpenGLESKHR reqs{XR_TYPE_GRAPHICS_REQUIREMENTS_OPENGL_ES_KHR};
+        XR_CHECK(getReqs(m_instance, m_system, &reqs));
+        binding.display = m_display;
+        binding.config = m_config;
+        binding.context = m_context;
+    }
 #else
     // The runtime insists on being asked for its graphics requirements first.
-    if (m_glNotEs) {
+    if (m_vulkan) {
+    } else if (m_glNotEs) {
         auto getReqs = GetProc<PFN_xrGetOpenGLGraphicsRequirementsKHR>(m_instance, "xrGetOpenGLGraphicsRequirementsKHR");
         XrGraphicsRequirementsOpenGLKHR reqs{XR_TYPE_GRAPHICS_REQUIREMENTS_OPENGL_KHR};
         XR_CHECK(getReqs(m_instance, m_system, &reqs));
@@ -273,10 +347,41 @@ bool XrContext::CreateSession(bool preferStage) {
     binding.config = m_config;
     binding.context = m_context;
 #endif
-    XrSessionCreateInfo sci{XR_TYPE_SESSION_CREATE_INFO};
     sci.next = &binding;
-    sci.systemId = m_system;
+#ifdef XR_USE_GRAPHICS_API_VULKAN
+    if (m_vulkan) sci.next = &vulkanBinding;
+#endif
     XR_CHECK(xrCreateSession(m_instance, &sci, &m_session));
+#ifdef XR_USE_GRAPHICS_API_VULKAN
+    if (m_vulkan) {
+        // The formats the runtime's swapchains come in (SwapchainFormat picks from them).
+        auto enumerate = GetProc<PFN_xrEnumerateSwapchainFormats>(m_instance, "xrEnumerateSwapchainFormats");
+        uint32_t n = 0;
+        if (enumerate) enumerate(m_session, 0, &n, nullptr);
+        m_swapchainFormats.assign(n, 0);
+        if (n) enumerate(m_session, n, &n, m_swapchainFormats.data());
+        m_swapchainFormats.resize(n);
+        // Video is gamma encoded and the layer images are sRGB: written to as they are, it
+        // needs no decoding in the shader for the hardware to encode right back (as
+        // GL_EXT_sRGB_write_control does on OpenGL ES, see gfx/scene.cpp). On Vulkan that takes
+        // swapchain images that may also be viewed as UNORM. Whether a runtime's images really
+        // can be, and what asking for it costs (a Qualcomm GPU stores such images
+        // uncompressed), isn't known for any headset yet: off unless asked for, with
+        // debug.rincast.vulkan_raw_srgb = 1 (Android) or RINCAST_VULKAN_RAW_SRGB=1 (Linux).
+        if (RawSrgbAskedFor()) {
+            XrSwapchainCreateInfo probe{XR_TYPE_SWAPCHAIN_CREATE_INFO};
+            probe.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT | XR_SWAPCHAIN_USAGE_MUTABLE_FORMAT_BIT;
+            probe.format = SwapchainFormat(GL_SRGB8_ALPHA8);
+            probe.sampleCount = probe.faceCount = probe.arraySize = probe.mipCount = 1;
+            probe.width = probe.height = 64;
+            XrSwapchain made = XR_NULL_HANDLE;
+            m_mutableSwapchains = XR_SUCCEEDED(xrCreateSwapchain(m_session, &probe, &made));
+            if (made) xrDestroySwapchain(made);
+            RC_LOGI("Vulkan: sRGB layer images written to as they are: %s", m_mutableSwapchains ? "yes" : "the runtime has no such images");
+        }
+        vkgl::SetSrgbWriteControl(m_mutableSwapchains);
+    }
+#endif
 
     m_preferStage = preferStage;
     if (!CreateAppSpace()) return false;
@@ -351,9 +456,226 @@ bool XrContext::CreateSession(bool preferStage) {
     return true;
 }
 
-bool XrContext::Init(android_app* app, const std::vector<const char*>& extensions) {
-    return InitEgl() && CreateInstance(app, extensions);
+bool XrContext::Init(android_app* app, const std::vector<const char*>& extensions, GraphicsChoice graphics, const std::string& cacheDir) {
+    m_cacheDir = cacheDir;
+    // What to try, in order. Left to itself: OpenGL ES where the runtime takes it, which is
+    // what every headset tested so far runs on; Vulkan where it doesn't, and on SteamVR (the
+    // Steam Frame), which is built around Vulkan. As a program started by SteamVR itself
+    // (Linux), Vulkan first: SteamVR takes no EGL context there.
+    struct Attempt {
+        bool vulkan;
+        bool unlessSteamVr;  // an OpenGL ES attempt that gives way to Vulkan on SteamVR
+    };
+    std::vector<Attempt> attempts;
+    if (graphics == GraphicsChoice::Vulkan) attempts = {{true, false}, {false, false}};
+    else if (graphics == GraphicsChoice::OpenGLES) attempts = {{false, false}, {true, false}};
+    else
+#ifdef __ANDROID__
+        attempts = {{false, true}, {true, false}, {false, false}};
+#else
+        attempts = {{true, false}, {false, false}};
+#endif
+    for (size_t i = 0; i < attempts.size(); i++) {
+        const Attempt& a = attempts[i];
+        bool ok = false;
+        if (a.vulkan) {
+            ok = CreateInstance(app, extensions, true) && InitVulkan();
+        } else {
+            ok = InitEgl() && CreateInstance(app, extensions, false);
+            if (ok && a.unlessSteamVr && m_runtimeHasVulkan && m_runtimeName.find("SteamVR") != std::string::npos) {
+                RC_LOGI("Graphics: the runtime is SteamVR, so Vulkan rather than OpenGL ES");
+                ok = false;
+            }
+        }
+        if (ok) {
+            m_vulkan = a.vulkan;
+            return true;
+        }
+        ShutdownVulkan();
+        DestroyInstance();
+        ShutdownEgl();
+        if (i + 1 < attempts.size()) RC_LOGW("Graphics: %s didn't start, trying %s", a.vulkan ? "Vulkan" : "OpenGL ES", attempts[i + 1].vulkan ? "Vulkan" : "OpenGL ES");
+    }
+    return false;
 }
+
+void XrContext::DestroyInstance() {
+    if (m_instance) xrDestroyInstance(m_instance);
+    m_instance = XR_NULL_HANDLE;
+    m_system = XR_NULL_SYSTEM_ID;
+    m_extensions.clear();
+    m_fromTimespec = nullptr;
+    m_toTimespec = nullptr;
+}
+
+void XrContext::ShutdownEgl() {
+    if (m_display == EGL_NO_DISPLAY) return;
+    eglMakeCurrent(m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    if (m_surface != EGL_NO_SURFACE) eglDestroySurface(m_display, m_surface);
+    if (m_context != EGL_NO_CONTEXT) eglDestroyContext(m_display, m_context);
+    eglTerminate(m_display);
+    m_display = EGL_NO_DISPLAY;
+    m_context = EGL_NO_CONTEXT;
+    m_surface = EGL_NO_SURFACE;
+}
+
+#ifdef XR_USE_GRAPHICS_API_VULKAN
+namespace {
+
+// "a b c" as the runtime lists Vulkan extensions (XR_KHR_vulkan_enable), kept in `storage`.
+std::vector<const char*> SplitNames(std::string& storage) {
+    std::vector<const char*> names;
+    for (size_t i = 0; i < storage.size(); i++) {
+        if (storage[i] == ' ') storage[i] = 0;
+        else if (i == 0 || storage[i - 1] == 0) names.push_back(&storage[i]);
+    }
+    return names;
+}
+
+}  // namespace
+
+// The Vulkan instance and device are made the way the runtime wants them: by the runtime
+// itself from what the app asks for (XR_KHR_vulkan_enable2), or by the app with the extensions
+// the runtime names (XR_KHR_vulkan_enable, on runtimes that have only that).
+bool XrContext::InitVulkan() {
+    const bool two = HasExtension(XR_KHR_VULKAN_ENABLE2_EXTENSION_NAME);
+    XrGraphicsRequirementsVulkanKHR reqs{XR_TYPE_GRAPHICS_REQUIREMENTS_VULKAN_KHR};
+    if (two) {
+        auto get = GetProc<PFN_xrGetVulkanGraphicsRequirements2KHR>(m_instance, "xrGetVulkanGraphicsRequirements2KHR");
+        XR_CHECK(get ? get(m_instance, m_system, &reqs) : XR_ERROR_FUNCTION_UNSUPPORTED);
+    } else {
+        auto get = GetProc<PFN_xrGetVulkanGraphicsRequirementsKHR>(m_instance, "xrGetVulkanGraphicsRequirementsKHR");
+        XR_CHECK(get ? get(m_instance, m_system, &reqs) : XR_ERROR_FUNCTION_UNSUPPORTED);
+    }
+    VkApplicationInfo application{VK_STRUCTURE_TYPE_APPLICATION_INFO};
+    application.pApplicationName = "RinCast";
+    application.pEngineName = "RinCast";
+    // Vulkan 1.1 is what gfx/vk needs; newer where the runtime wants no less.
+    application.apiVersion = VK_API_VERSION_1_1;
+    if (XR_VERSION_MAJOR(reqs.minApiVersionSupported) == 1 && XR_VERSION_MINOR(reqs.minApiVersionSupported) > 1)
+        application.apiVersion = VK_MAKE_VERSION(1, XR_VERSION_MINOR(reqs.minApiVersionSupported), 0);
+    VkInstanceCreateInfo instance{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
+    instance.pApplicationInfo = &application;
+    VkResult vk = VK_SUCCESS;
+    std::string instanceNames, deviceNames;
+    if (two) {
+        auto create = GetProc<PFN_xrCreateVulkanInstanceKHR>(m_instance, "xrCreateVulkanInstanceKHR");
+        XrVulkanInstanceCreateInfoKHR info{XR_TYPE_VULKAN_INSTANCE_CREATE_INFO_KHR};
+        info.systemId = m_system;
+        info.pfnGetInstanceProcAddr = &vkGetInstanceProcAddr;
+        info.vulkanCreateInfo = &instance;
+        XR_CHECK(create ? create(m_instance, &info, &m_vkInstance, &vk) : XR_ERROR_FUNCTION_UNSUPPORTED);
+    } else {
+        auto names = GetProc<PFN_xrGetVulkanInstanceExtensionsKHR>(m_instance, "xrGetVulkanInstanceExtensionsKHR");
+        uint32_t n = 0;
+        XR_CHECK(names ? names(m_instance, m_system, 0, &n, nullptr) : XR_ERROR_FUNCTION_UNSUPPORTED);
+        instanceNames.resize(n);
+        XR_CHECK(names(m_instance, m_system, n, &n, instanceNames.data()));
+        instanceNames.resize(strlen(instanceNames.c_str()));
+        const std::vector<const char*> list = SplitNames(instanceNames);
+        instance.enabledExtensionCount = uint32_t(list.size());
+        instance.ppEnabledExtensionNames = list.data();
+        vk = vkCreateInstance(&instance, nullptr, &m_vkInstance);
+    }
+    if (vk != VK_SUCCESS || !m_vkInstance) {
+        RC_LOGE("Vulkan: no instance (%d)", int(vk));
+        return false;
+    }
+    if (two) {
+        auto get = GetProc<PFN_xrGetVulkanGraphicsDevice2KHR>(m_instance, "xrGetVulkanGraphicsDevice2KHR");
+        XrVulkanGraphicsDeviceGetInfoKHR info{XR_TYPE_VULKAN_GRAPHICS_DEVICE_GET_INFO_KHR};
+        info.systemId = m_system;
+        info.vulkanInstance = m_vkInstance;
+        XR_CHECK(get ? get(m_instance, &info, &m_vkPhysicalDevice) : XR_ERROR_FUNCTION_UNSUPPORTED);
+    } else {
+        auto get = GetProc<PFN_xrGetVulkanGraphicsDeviceKHR>(m_instance, "xrGetVulkanGraphicsDeviceKHR");
+        XR_CHECK(get ? get(m_instance, m_system, m_vkInstance, &m_vkPhysicalDevice) : XR_ERROR_FUNCTION_UNSUPPORTED);
+    }
+    vkgl::DeviceRequest request;
+    if (!vkgl::DescribeDevice(m_vkPhysicalDevice, request)) return false;
+    m_vkQueueFamily = request.queueFamily;
+    std::vector<const char*> extensions = request.extensions;
+    if (!two) {
+        auto names = GetProc<PFN_xrGetVulkanDeviceExtensionsKHR>(m_instance, "xrGetVulkanDeviceExtensionsKHR");
+        uint32_t n = 0;
+        XR_CHECK(names ? names(m_instance, m_system, 0, &n, nullptr) : XR_ERROR_FUNCTION_UNSUPPORTED);
+        deviceNames.resize(n);
+        XR_CHECK(names(m_instance, m_system, n, &n, deviceNames.data()));
+        deviceNames.resize(strlen(deviceNames.c_str()));
+        // The ones the device has: a runtime may name some it only uses where they exist, and a
+        // device can't be created with one it lacks.
+        uint32_t count = 0;
+        vkEnumerateDeviceExtensionProperties(m_vkPhysicalDevice, nullptr, &count, nullptr);
+        std::vector<VkExtensionProperties> has(count);
+        vkEnumerateDeviceExtensionProperties(m_vkPhysicalDevice, nullptr, &count, has.data());
+        for (const char* name : SplitNames(deviceNames)) {
+            if (std::none_of(has.begin(), has.end(), [&](const VkExtensionProperties& e) { return !strcmp(e.extensionName, name); })) {
+                RC_LOGW("Vulkan: the runtime names %s, which the device doesn't have", name);
+                continue;
+            }
+            if (std::none_of(extensions.begin(), extensions.end(), [&](const char* e) { return !strcmp(e, name); })) extensions.push_back(name);
+        }
+    }
+    const float priority = 1;
+    VkDeviceQueueCreateInfo queue{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
+    queue.queueFamilyIndex = m_vkQueueFamily;
+    queue.queueCount = 1;
+    queue.pQueuePriorities = &priority;
+    VkDeviceCreateInfo device{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
+    device.pNext = &request.features;
+    device.queueCreateInfoCount = 1;
+    device.pQueueCreateInfos = &queue;
+    device.enabledExtensionCount = uint32_t(extensions.size());
+    device.ppEnabledExtensionNames = extensions.data();
+    if (two) {
+        auto create = GetProc<PFN_xrCreateVulkanDeviceKHR>(m_instance, "xrCreateVulkanDeviceKHR");
+        XrVulkanDeviceCreateInfoKHR info{XR_TYPE_VULKAN_DEVICE_CREATE_INFO_KHR};
+        info.systemId = m_system;
+        info.pfnGetInstanceProcAddr = &vkGetInstanceProcAddr;
+        info.vulkanPhysicalDevice = m_vkPhysicalDevice;
+        info.vulkanCreateInfo = &device;
+        XR_CHECK(create ? create(m_instance, &info, &m_vkDevice, &vk) : XR_ERROR_FUNCTION_UNSUPPORTED);
+    } else {
+        vk = vkCreateDevice(m_vkPhysicalDevice, &device, nullptr, &m_vkDevice);
+    }
+    if (vk != VK_SUCCESS || !m_vkDevice) {
+        std::string names;
+        for (const char* e : extensions) names += std::string(" ") + e;
+        RC_LOGE("Vulkan: no device (%d), asked for with%s", int(vk), names.c_str());
+        return false;
+    }
+    vkgl::DeviceInfo info;
+    info.instance = m_vkInstance;
+    info.physicalDevice = m_vkPhysicalDevice;
+    info.device = m_vkDevice;
+    info.queueFamily = m_vkQueueFamily;
+    info.extensions = request.extensions;
+    info.cacheDir = m_cacheDir;
+    return vkgl::Init(info);
+}
+
+void XrContext::ShutdownVulkan() {
+    vkgl::Shutdown();
+    if (m_vkDevice) vkDestroyDevice(m_vkDevice, nullptr);
+    if (m_vkInstance) vkDestroyInstance(m_vkInstance, nullptr);
+    m_vkDevice = VK_NULL_HANDLE;
+    m_vkInstance = VK_NULL_HANDLE;
+    m_vkPhysicalDevice = VK_NULL_HANDLE;
+}
+
+// The runtime's swapchain format for an OpenGL ES one.
+int64_t XrContext::SwapchainFormat(int64_t glFormat) const {
+    const bool srgb = glFormat == GL_SRGB8_ALPHA8;
+    const VkFormat wanted[] = {srgb ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM, srgb ? VK_FORMAT_B8G8R8A8_SRGB : VK_FORMAT_B8G8R8A8_UNORM};
+    for (VkFormat f : wanted)
+        if (std::find(m_swapchainFormats.begin(), m_swapchainFormats.end(), int64_t(f)) != m_swapchainFormats.end()) return f;
+    return wanted[0];
+}
+#else
+bool XrContext::InitVulkan() { return false; }
+void XrContext::ShutdownVulkan() {}
+int64_t XrContext::SwapchainFormat(int64_t glFormat) const { return glFormat; }
+#endif
 
 // Prefer a floor-level space so SteamVR games get correct heights. The local floor follows
 // the user: recentering (or the runtime doing it) moves it, and with it everything SteamVR
@@ -409,14 +731,16 @@ void XrContext::Shutdown() {
     if (m_passthrough) GetProc<PFN_xrDestroyPassthroughFB>(m_instance, "xrDestroyPassthroughFB")(m_passthrough);
     if (m_appSpace) xrDestroySpace(m_appSpace);
     if (m_viewSpace) xrDestroySpace(m_viewSpace);
+#ifdef XR_USE_GRAPHICS_API_VULKAN
+    // Everything of gfx/vk's goes before the session, whose swapchain images it has views of;
+    // the device after it.
+    if (m_vulkan) vkgl::Shutdown();
+#endif
     if (m_session) xrDestroySession(m_session);
-    if (m_instance) xrDestroyInstance(m_instance);
-    if (m_display != EGL_NO_DISPLAY) {
-        eglMakeCurrent(m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-        if (m_surface != EGL_NO_SURFACE) eglDestroySurface(m_display, m_surface);
-        if (m_context != EGL_NO_CONTEXT) eglDestroyContext(m_display, m_context);
-        eglTerminate(m_display);
-    }
+    m_session = XR_NULL_HANDLE;
+    ShutdownVulkan();
+    DestroyInstance();
+    ShutdownEgl();
 }
 
 void XrContext::HandleStateChange(XrSessionState state) {
@@ -487,7 +811,10 @@ bool XrContext::CreateSwapchain(int width, int height, int64_t format, int array
                                 XrSwapchainGl& out, int mipCount) {
     XrSwapchainCreateInfo ci{XR_TYPE_SWAPCHAIN_CREATE_INFO};
     ci.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
-    ci.format = format;
+    ci.format = m_vulkan ? SwapchainFormat(format) : format;
+#ifdef XR_USE_GRAPHICS_API_VULKAN
+    if (m_vulkan && m_mutableSwapchains) ci.usageFlags |= XR_SWAPCHAIN_USAGE_MUTABLE_FORMAT_BIT;
+#endif
     ci.sampleCount = 1;
     ci.width = uint32_t(width);
     ci.height = uint32_t(height);
@@ -497,13 +824,27 @@ bool XrContext::CreateSwapchain(int width, int height, int64_t format, int array
     XR_CHECK(xrCreateSwapchain(m_session, &ci, &out.handle));
     uint32_t n = 0;
     xrEnumerateSwapchainImages(out.handle, 0, &n, nullptr);
-    // OpenGL and OpenGL ES swapchain images have the same layout, only their type differs.
-    std::vector<XrSwapchainImageOpenGLESKHR> imgs(n, {XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR});
-#ifndef __ANDROID__
-    if (m_glNotEs)
-        for (auto& i : imgs) i.type = XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_KHR;
+    // The images as textures the framebuffers below are made of: OpenGL ES textures as they
+    // are, Vulkan images wrapped by gfx/vk (which draws into them the other way up).
+    std::vector<GLuint> textures;
+#ifdef XR_USE_GRAPHICS_API_VULKAN
+    if (m_vulkan) {
+        std::vector<XrSwapchainImageVulkanKHR> imgs(n, {XR_TYPE_SWAPCHAIN_IMAGE_VULKAN_KHR});
+        xrEnumerateSwapchainImages(out.handle, n, &n, reinterpret_cast<XrSwapchainImageBaseHeader*>(imgs.data()));
+        for (const auto& img : imgs)
+            textures.push_back(vkgl::WrapImage(img.image, VkFormat(ci.format), width, height, mipCount, m_mutableSwapchains));
+    }
 #endif
-    xrEnumerateSwapchainImages(out.handle, n, &n, reinterpret_cast<XrSwapchainImageBaseHeader*>(imgs.data()));
+    if (!m_vulkan) {
+        // OpenGL and OpenGL ES swapchain images have the same layout, only their type differs.
+        std::vector<XrSwapchainImageOpenGLESKHR> imgs(n, {XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR});
+#ifndef __ANDROID__
+        if (m_glNotEs)
+            for (auto& i : imgs) i.type = XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_KHR;
+#endif
+        xrEnumerateSwapchainImages(out.handle, n, &n, reinterpret_cast<XrSwapchainImageBaseHeader*>(imgs.data()));
+        for (const auto& img : imgs) textures.push_back(img.image);
+    }
     out.width = width;
     out.height = height;
     if (withDepth) {
@@ -511,16 +852,16 @@ bool XrContext::CreateSwapchain(int width, int height, int64_t format, int array
         glBindRenderbuffer(GL_RENDERBUFFER, out.depth);
         glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, width, height);
     }
-    for (const auto& img : imgs) {
-        out.images.push_back(img.image);
+    for (const GLuint image : textures) {
+        out.images.push_back(image);
         GLuint fbo = 0;
         glGenFramebuffers(1, &fbo);
         glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, img.image, 0);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, image, 0);
         if (withDepth) glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, out.depth);
         out.fbos.push_back(fbo);
         if (mipCount > 1) {
-            glBindTexture(GL_TEXTURE_2D, img.image);
+            glBindTexture(GL_TEXTURE_2D, image);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
         }
     }
@@ -528,10 +869,41 @@ bool XrContext::CreateSwapchain(int width, int height, int64_t format, int array
     return true;
 }
 
+bool XrContext::SetCubicFilter(const XrSwapchainGl& sc) {
+    constexpr EGLenum kCubic = 0x9139;  // GL_CUBIC_IMG (GL_IMG_texture_filter_cubic)
+    PFN_xrUpdateSwapchainFB update = nullptr;
+    if (m_vulkan || !sc.handle || !HasExtension(XR_FB_SWAPCHAIN_UPDATE_STATE_EXTENSION_NAME) ||
+        !HasExtension(XR_FB_SWAPCHAIN_UPDATE_STATE_OPENGL_ES_EXTENSION_NAME) ||
+        XR_FAILED(xrGetInstanceProcAddr(m_instance, "xrUpdateSwapchainFB", reinterpret_cast<PFN_xrVoidFunction*>(&update)))) {
+        RC_LOGW("Compositor: no bicubic filter on this runtime");
+        return false;
+    }
+    XrSwapchainStateSamplerOpenGLESFB s{XR_TYPE_SWAPCHAIN_STATE_SAMPLER_OPENGL_ES_FB};
+    s.minFilter = GL_LINEAR;
+    s.magFilter = kCubic;
+    s.wrapModeS = s.wrapModeT = GL_CLAMP_TO_EDGE;
+    s.swizzleRed = GL_RED;
+    s.swizzleGreen = GL_GREEN;
+    s.swizzleBlue = GL_BLUE;
+    s.swizzleAlpha = GL_ALPHA;
+    s.maxAnisotropy = 1;
+    const XrResult r = update(sc.handle, reinterpret_cast<const XrSwapchainStateBaseHeaderFB*>(&s));
+    RC_LOGI("Compositor: bicubic filter %s (%d)", XR_SUCCEEDED(r) ? "on" : "refused", int(r));
+    return XR_SUCCEEDED(r);
+}
+
 void XrContext::DestroySwapchain(XrSwapchainGl& sc) {
     if (!sc.handle) return;
     if (!sc.fbos.empty()) glDeleteFramebuffers(GLsizei(sc.fbos.size()), sc.fbos.data());
     if (sc.depth) glDeleteRenderbuffers(1, &sc.depth);
+#ifdef XR_USE_GRAPHICS_API_VULKAN
+    if (m_vulkan) {
+        // What gfx/vk made of the images, and the GPU done with them, before the runtime
+        // destroys them.
+        if (!sc.images.empty()) glDeleteTextures(GLsizei(sc.images.size()), sc.images.data());
+        vkgl::Finish();
+    }
+#endif
     xrDestroySwapchain(sc.handle);
     sc = {};
 }
@@ -544,10 +916,17 @@ GLuint XrContext::AcquireImage(XrSwapchainGl& sc) {
     wi.timeout = XR_INFINITE_DURATION;
     xrWaitSwapchainImage(sc.handle, &wi);
     sc.acquired = index;
+#ifdef XR_USE_GRAPHICS_API_VULKAN
+    if (m_vulkan) vkgl::ImageAcquired(sc.images[index]);
+#endif
     return sc.fbos[index];
 }
 
 void XrContext::ReleaseImage(XrSwapchainGl& sc) {
+#ifdef XR_USE_GRAPHICS_API_VULKAN
+    // The runtime takes the image as it is on the queue now: what was drawn has to be there.
+    if (m_vulkan) vkgl::PrepareRelease(sc.images[sc.acquired]);
+#endif
     XrSwapchainImageReleaseInfo ri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
     xrReleaseSwapchainImage(sc.handle, &ri);
 }
@@ -663,6 +1042,9 @@ void XrContext::EndFrame(const FrameState& frame, const std::vector<const XrComp
             layers.push_back(reinterpret_cast<XrCompositionLayerBaseHeader*>(&mask));
         }
     }
+#ifdef XR_USE_GRAPHICS_API_VULKAN
+    if (m_vulkan) vkgl::EndFrame();
+#endif
     XrFrameEndInfo fei{XR_TYPE_FRAME_END_INFO};
     fei.displayTime = frame.predictedDisplayTime;
     fei.environmentBlendMode = m_passthroughActive && m_alphaBlend && !m_passthroughLayer ? XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND

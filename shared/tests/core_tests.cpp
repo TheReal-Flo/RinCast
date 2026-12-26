@@ -1,5 +1,6 @@
 // Loopback tests for the transport: handshake key agreement, reliable control
 // messages under loss, video FEC recovery and discovery parsing.
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cmath>
@@ -19,6 +20,7 @@
 #include "rc/music.h"
 #include "rc/platform.h"
 #include "rc/video_transport.h"
+#include "../../pc/streamer/src/stream/frame_budget.h"
 
 using namespace rc;
 
@@ -245,6 +247,91 @@ static void TestVideoReassemblyOrder() {
         CHECK(done[0].flags == kVideoKeyframe);
         CHECK(done[0].firstFragmentNs <= done[0].completeNs);
     }
+}
+
+// Interleaved parity: a burst of lost packets is one fragment from each group, not a whole one.
+static void TestInterleavedParity() {
+    UdpSocket a, b;
+    CHECK(a.Open(0) && b.Open(0));
+    const auto client = crypto::KeyPair::Generate(), server = crypto::KeyPair::Generate();
+    const auto ck = crypto::DeriveSessionKeys(client.secretKey, server.publicKey, client.publicKey, server.publicKey, "t");
+    const auto sk = crypto::DeriveSessionKeys(server.secretKey, client.publicKey, client.publicKey, server.publicKey, "t");
+    const NetAddress aAddr{0x7F000001, a.LocalPort()}, bAddr{0x7F000001, b.LocalPort()};
+    Connection from(&a, bAddr, 1, sk, true, kMaxDatagramLan), to(&b, aAddr, 1, ck, false, kMaxDatagramLan);
+    struct Packet {
+        bool parity;
+        std::vector<uint8_t> bytes;
+    };
+    std::vector<Packet> packets;
+    to.SetPacketHandler([&](PacketType t, const uint8_t* p, size_t n) {
+        if (t == PacketType::Video || t == PacketType::VideoParity)
+            packets.push_back({t == PacketType::VideoParity, std::vector<uint8_t>(p, p + n)});
+    });
+    std::vector<uint8_t> data(40123);  // all of it waits in the socket's buffer before it's read
+    for (size_t i = 0; i < data.size(); i++) data[i] = uint8_t(i * 31 + (i >> 8));
+    DesktopFrameMetadata meta{};
+    const auto send = [&](bool interleave) {
+        packets.clear();
+        VideoPacketizer p(&from);
+        p.SetFecPercent(10);
+        p.SetInterleave(interleave);
+        p.SendFrame(1, VideoCodec::HEVC, kVideoKeyframe, 5, &meta, sizeof(meta), data.data(), data.size());
+        uint8_t buf[2048];
+        NetAddress addr;
+        for (int n; (n = b.RecvFrom(buf, sizeof(buf), addr, 50)) > 0;) to.HandleDatagram(buf, size_t(n), addr);
+    };
+    // Whether the frame arrives whole without packets [first, first + burst), in either order.
+    const auto arrives = [&](size_t first, size_t burst, bool backwards) {
+        int whole = 0;
+        VideoReassembler r([&](ReceivedFrame&& f) { whole += f.bitstream == data && f.flags == kVideoKeyframe; });
+        for (size_t k = 0; k < packets.size(); k++) {
+            const size_t i = backwards ? packets.size() - 1 - k : k;
+            if (i >= first && i < first + burst) continue;
+            if (packets[i].parity) r.HandleParity(packets[i].bytes.data(), packets[i].bytes.size());
+            else r.HandleFragment(packets[i].bytes.data(), packets[i].bytes.size());
+        }
+        return whole == 1;
+    };
+    send(false);
+    CHECK(arrives(0, 0, false) && arrives(3, 1, false) && arrives(3, 1, true));
+    CHECK(!arrives(3, 2, false));
+    send(true);
+    const size_t parities = size_t(std::count_if(packets.begin(), packets.end(), [](const Packet& p) { return p.parity; }));
+    CHECK(parities > 2);
+    // Any burst of data packets as long as there are parities, wherever it falls, the short last one too.
+    for (size_t first = 0; first + parities <= packets.size() - parities; first++)
+        CHECK(arrives(first, parities, false) && arrives(first, parities, true));
+    CHECK(!arrives(0, parities + 1, false));
+    CHECK(arrives(packets.size() - parities, parities, false));  // only parity lost
+}
+
+// A game slower than the display gets the bits of the refreshes it skips, never more over time.
+static void TestFrameBudget() {
+    const auto run = [](std::initializer_list<int> refreshes, int frames, float& last) {
+        rcs::FrameBudget b;
+        const double refresh = 1e9 / 90;
+        double at = 1e9, spent = 0, time = 0;
+        std::vector<int> pattern(refreshes);
+        for (int i = 0; i < frames; i++) {
+            at += pattern[size_t(i) % pattern.size()] * refresh;
+            time += pattern[size_t(i) % pattern.size()];
+            spent += last = b.Next(int64_t(at), 90);
+        }
+        return spent / time;
+    };
+    float last = 0;
+    run({1}, 50, last);
+    CHECK(last == 1);
+    CHECK(run({2}, 200, last) <= 1 && last == rcs::FrameBudget::kMost);
+    CHECK(run({3}, 200, last) <= 1 && last == rcs::FrameBudget::kMost);
+    CHECK(run({1, 2}, 200, last) <= 1.0 && last == 1.5f);
+    // Back at full rate: within two frames.
+    rcs::FrameBudget b;
+    double at = 1e9;
+    for (int i = 0; i < 10; i++) last = b.Next(int64_t(at += 2e9 / 90), 90);
+    CHECK(last == 1.5f);
+    b.Next(int64_t(at += 1e9 / 90), 90);
+    CHECK(b.Next(int64_t(at += 1e9 / 90), 90) == 1);
 }
 
 static void TestPacing() {
@@ -670,6 +757,8 @@ int main() {
     TestAudio();
     TestIdentity();
     TestVideoReassemblyOrder();
+    TestInterleavedParity();
+    TestFrameBudget();
     TestPacing();
     TestHandshakeAndTransport();
     std::printf(g_failures ? "%d FAILURES\n" : "ALL TESTS PASSED\n", g_failures);

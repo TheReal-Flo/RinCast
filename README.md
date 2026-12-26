@@ -124,7 +124,7 @@ Compared with [Virtual Desktop](https://www.vrdesktop.net/), these are still mis
 **Built, but not tested on a headset yet** (off by default where they're settings)
 
 - Frame generation, like Synchronous Spacewarp (SSW)
-- Upscaling on the headset, like Snapdragon Game Super Resolution
+- Upscaling on the headset
 - Body tracking as SteamVR trackers, and PICO Motion Trackers
 - Hand and finger tracking in PC games
 - Face and eye tracking for VRCFaceTracking
@@ -135,7 +135,6 @@ Compared with [Virtual Desktop](https://www.vrdesktop.net/), these are still mis
 
 **Picture and smoothness**
 
-- A sharpening slider (sharpening is automatic for now)
 - Fixed foveated encoding on AMD and Intel GPUs (it's NVENC only for now)
 - A very high bitrate H.264 mode, like H.264+
 - Gamma, vibrance and video range controls

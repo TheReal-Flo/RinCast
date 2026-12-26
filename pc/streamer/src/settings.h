@@ -18,6 +18,9 @@ struct TrustedDevice {
     std::string publicKey;  // hex; pinned the first time the headset proves one
 };
 
+// What the saved file was written by (SettingsStore::Load upgrades older ones).
+constexpr int kSettingsVersion = 2;
+
 struct Settings {
     // Identity
     std::string serverId;     // stable random id for this PC
@@ -40,7 +43,7 @@ struct Settings {
     int fecPercent = 5;
     bool foveatedEncoding = true;  // VR: fewer bits towards the lens edges
     bool adaptiveQuantization = true;
-    bool twoPassEncoding = false;  // VR only; desktop streams always use two passes
+    bool twoPassEncoding = true;   // VR only (NVENC, not AV1); desktop streams always use two passes
     int desktopMaxHeight = 0;      // 0 = native
     int desktopFps = 0;            // 0 = follow headset refresh rate (capped at 90)
 

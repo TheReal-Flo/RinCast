@@ -69,7 +69,10 @@ json Settings::ToJson(bool forUi) const {
         {"cloudUserName", cloudUserName},
         {"cloudEmail", cloudEmail},
     };
-    if (!forUi) j["cloudRefreshTokenProtected"] = cloudRefreshTokenProtected;
+    if (!forUi) {
+        j["cloudRefreshTokenProtected"] = cloudRefreshTokenProtected;
+        j["settingsVersion"] = kSettingsVersion;
+    }
     return j;
 }
 
@@ -151,14 +154,21 @@ SettingsStore& SettingsStore::Get() {
 void SettingsStore::Load() {
     std::lock_guard lock(m_mutex);
     std::vector<uint8_t> bytes;
+    bool dirty = false;
     if (ReadFileBytes(DataDir() / L"settings.json", bytes)) {
         try {
-            m_settings.FromJson(json::parse(bytes.begin(), bytes.end()));
+            const json j = json::parse(bytes.begin(), bytes.end());
+            m_settings.FromJson(j);
+            // Version 2: two passes in VR are on by default. Every setting was always saved, so
+            // the old default can't be told from a choice; it was worse then, and no longer is.
+            if (j.value("settingsVersion", 1) < 2) {
+                m_settings.twoPassEncoding = true;
+                dirty = true;
+            }
         } catch (const std::exception& e) {
             RC_LOGW("settings.json is corrupt (%s), using defaults", e.what());
         }
     }
-    bool dirty = false;
     if (m_settings.serverId.empty()) {
         uint8_t id[12];
         rc::RandomBytes(id, sizeof(id));

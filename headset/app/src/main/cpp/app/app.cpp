@@ -1,11 +1,11 @@
 #include "app.h"
 
-#ifdef __ANDROID__
-#include <android/log.h>
 #include <dirent.h>
 #include <sys/stat.h>
 #include <chrono>
 #include <fstream>
+#ifdef __ANDROID__
+#include <android/log.h>
 #include <android_native_app_glue.h>
 #include <sys/system_properties.h>
 #else
@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 
 #include "../platform/jni_bridge.h"
@@ -149,7 +150,37 @@ void App::Init() {
         }
         m_client.SetIdentity(seed);
     }
-    if (!m_xr.Init(m_android, Headset::Extensions()) || !(m_headset = Headset::Create(m_xr)) ||
+    // What to draw with: the setting, or for a developer debug.rincast.graphics (adb shell
+    // setprop) on Android and RINCAST_GRAPHICS on Linux, "gles" or "vulkan".
+    std::string choice = m_settings.graphics;
+    // A graphics API picked in the settings is on trial until it has drawn for a few seconds.
+    // One that ends the app before that (a headset whose Vulkan the app doesn't get along with)
+    // would otherwise end it at every start, with no menu left to change the setting in.
+    m_graphicsTrialPath = Platform::FilesDir() + "/graphics-on-trial";
+    if (choice == "auto") {
+        std::remove(m_graphicsTrialPath.c_str());
+        m_graphicsTrialPath.clear();
+    } else if (std::ifstream(m_graphicsTrialPath).good()) {
+        RC_LOGW("Graphics: %s didn't get as far as a picture at the last start; back to choosing automatically", choice.c_str());
+        m_settings.graphics = choice = "auto";
+        m_settings.Save(m_settingsPath);
+        std::remove(m_graphicsTrialPath.c_str());
+        m_graphicsTrialPath.clear();
+    } else {
+        std::ofstream(m_graphicsTrialPath) << choice << "\n";
+    }
+#ifdef __ANDROID__
+    char forced[PROP_VALUE_MAX] = {};
+    __system_property_get("debug.rincast.graphics", forced);
+#else
+    const char* forced = std::getenv("RINCAST_GRAPHICS") ? std::getenv("RINCAST_GRAPHICS") : "";
+#endif
+    if (!strcmp(forced, "gles") || !strcmp(forced, "vulkan")) {
+        RC_LOGI("Graphics: %s asked for by the developer setting", forced);
+        choice = forced;
+    }
+    const GraphicsChoice graphics = choice == "vulkan" ? GraphicsChoice::Vulkan : choice == "gles" ? GraphicsChoice::OpenGLES : GraphicsChoice::Automatic;
+    if (!m_xr.Init(m_android, Headset::Extensions(), graphics, Platform::FilesDir()) || !(m_headset = Headset::Create(m_xr)) ||
         !m_xr.StartSession(m_headset->PreferStageSpace() || m_settings.fixedPlaySpace, m_headset->VelocitiesFromPoses())) {
         RC_LOGE("OpenXR initialization failed");
         m_exit = true;
@@ -337,10 +368,11 @@ static json HelloJson(XrContext& xr, const Headset& headset, const XrInput& inpu
             {"display", {{"eyeWidth", eyeW}, {"eyeHeight", eyeH}, {"refreshRates", rates}, {"ipd", ipd}, {"fov", fov}}},
             {"decoders",
              {{"h264", dec.h264}, {"hevc", dec.hevc}, {"hevc10", dec.hevc10}, {"av1", dec.av1}, {"av110", dec.av110},
-              {"maxWidth", dec.maxWidth}, {"maxHeight", dec.maxHeight}}},
+              {"fecInterleave", true}, {"maxWidth", dec.maxWidth}, {"maxHeight", dec.maxHeight}}},
             {"settings", settings}};
 }
 
+static void DebugProperty(const char* name, char (&value)[92]);
 static FrameState g_lastFrame;
 static bool g_haveFrame = false;
 
@@ -870,6 +902,8 @@ void App::EnterMode(Mode m) {
 //                                                          a picture waiting measured faster
 //   adb shell setprop debug.rincast.pose_hold 0            send poses as soon as they are located,
 //                                                          not held back for SteamVR's pickup
+//   adb shell setprop debug.rincast.cubic 1                have the compositor stretch the VR picture
+//                                                          with a bicubic filter (from the next stream on)
 // On Linux the same come from the environment: DEBUG_RINCAST_PC, DEBUG_RINCAST_TAB, DEBUG_RINCAST_UI,
 // DEBUG_RINCAST_PRELATCH_MS, DEBUG_RINCAST_SLIP, DEBUG_RINCAST_POSE_HOLD.
 static void DebugProperty(const char* name, char (&value)[92]) {
@@ -1276,13 +1310,29 @@ void App::ConfigureVrStream(const json& s) {
 }
 
 void App::CreateVrSwapchain() {
-    // Upscaling only has a job while the stream is below the headset's own resolution.
-    const float scale = std::min(2.f, float(m_xr.RecommendedWidth()) / float(std::max(1, m_vrEyeWidth)));
+    // Upscaling: the picture is enlarged into a layer of about one and a half times the panel's
+    // pixels, which is what the display shows in the middle of the lens, so the compositor has
+    // little stretching left to do (kEnlargeFs in scene.cpp). At most twice the stream's size,
+    // and nothing to do for a stream that large already.
+    uint32_t fullW = 0, fullH = 0;
+    m_headset->FullResolution(m_xr, fullW, fullH);
+    const float scale = std::clamp(1.5f * float(fullW) / float(std::max(1, m_vrEyeWidth)), 1.f, 2.f);
     m_vrUpscaleSetting = m_settings.upscaling;
     m_vrUpscaled = m_settings.upscaling && scale > 1.05f && m_scene.UpscalerReady();
-    const float s = m_vrUpscaled ? scale : 1.f;
     m_xr.DestroySwapchain(m_vrSwapchain);
-    m_xr.CreateSwapchain(int(m_vrEyeWidth * s + 0.5f) * 2, int(m_vrEyeHeight * s + 0.5f), GL_SRGB8_ALPHA8, 1, false, m_vrSwapchain);
+    if (m_vrUpscaled && !m_xr.CreateSwapchain(int(m_vrEyeWidth * scale + 0.5f) * 2, int(m_vrEyeHeight * scale + 0.5f),
+                                              GL_SRGB8_ALPHA8, 1, false, m_vrSwapchain)) {
+        RC_LOGW("Upscaling: the headset refused a layer that large; showing the stream at its own size");
+        m_vrSwapchain = {};
+        m_vrUpscaled = false;
+    }
+    if (!m_vrUpscaled) m_xr.CreateSwapchain(m_vrEyeWidth * 2, m_vrEyeHeight, GL_SRGB8_ALPHA8, 1, false, m_vrSwapchain);
+    // To try on a headset (debug.rincast.cubic): the compositor stretching the picture with a
+    // bicubic filter instead of a bilinear one. Worth 0.7 dB on text in clarity-bench, but no
+    // runtime documents whether it does so for a projection layer, or what it costs.
+    char cubic[92] = {};
+    DebugProperty("debug.rincast.cubic", cubic);
+    if (cubic[0] == '1') m_xr.SetCubicFilter(m_vrSwapchain);
 }
 
 // ---------------------------------------------------------------------------
@@ -1491,6 +1541,10 @@ void App::Frame() {
     const bool alpha = m_xr.PassthroughActive() || !m_underlays.empty();
     m_xr.EndFrame(frame, m_underlays, alpha, m_overlays, uiLayer);
     LogVrTiming(frame, wokeNs);
+    if (!m_graphicsTrialPath.empty() && m_time > 5.f) {  // the graphics API picked has shown that it draws
+        std::remove(m_graphicsTrialPath.c_str());
+        m_graphicsTrialPath.clear();
+    }
 }
 
 #ifndef GL_TIME_ELAPSED_EXT
@@ -2231,13 +2285,14 @@ void App::LatchVideo(const FrameState& frame, bool late) {
                 // Generating a frame needs the last picture afterwards, too.
                 const bool keep = m_settings.frameGeneration && m_scene.UpscalerReady();
                 if (m_vrUpscaled || keep) {
-                    m_scene.KeepVideo(dec->Texture(), dec->Crop(), m_vrEyeWidth * 2, m_vrEyeHeight, foveation);
+                    m_scene.KeepVideo(dec->Texture(), &dec->Crop(), m_vrEyeWidth * 2, m_vrEyeHeight, foveation,
+                                      m_settings.sharpening, m_vrUpscaled);
                     if (m_vrUpscaled) m_scene.DrawKeptUpscaled(fbo, m_vrSwapchain.width, m_vrSwapchain.height);
                     else m_scene.DrawKept(fbo, m_vrSwapchain.width, m_vrSwapchain.height);
                 } else {
                     glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-                    m_scene.BlitExternal(dec->Texture(), m_vrSwapchain.width, m_vrSwapchain.height, dec->Crop(), 0, 0, 1, 1,
-                                         foveation);
+                    m_scene.BlitExternal(dec->Texture(), m_vrSwapchain.width, m_vrSwapchain.height, &dec->Crop(), 0, 0, 1, 1,
+                                         foveation, m_settings.sharpening);
                 }
                 TimeVrDraw(false);
                 m_xr.ReleaseImage(m_vrSwapchain);
@@ -2304,7 +2359,7 @@ void App::LatchVideo(const FrameState& frame, bool late) {
             Window* w = m_windows.Find("monitor-" + std::to_string(id));
             if (!w) continue;
             w->videoTexture = dec->Texture();
-            std::memcpy(w->videoCrop, dec->Crop(), sizeof(w->videoCrop));
+            w->videoCrop = dec->Crop();
             w->videoReady = true;
             if (w->layerBacked) {
                 auto& sc = m_monitorLayers[id];
@@ -2312,7 +2367,7 @@ void App::LatchVideo(const FrameState& frame, bool late) {
                 if (sc.handle) {
                     const GLuint fbo = m_xr.AcquireImage(sc);
                     glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-                    m_scene.BlitExternal(dec->Texture(), sc.width, sc.height, dec->Crop());
+                    m_scene.BlitExternal(dec->Texture(), sc.width, sc.height, &dec->Crop());
                     m_xr.ReleaseImage(sc);
                     m_monitorFresh[id] = true;
                 }
@@ -2735,8 +2790,13 @@ void App::BuildLayers(const FrameState& frame) {
         m_vrLayer.space = m_xr.AppSpace();
         m_vrLayer.viewCount = 2;
         m_vrLayer.views = m_vrViews;
-        // Sharpening shows up compression artifacts, so only with bits to spare.
-        if (m_xr.LayerSettings() && m_stats.mbps >= 40) {
+        // Sharpening shows up compression artifacts, so only with bits to spare. By the bitrate
+        // the PC may use, not what it sends: that drops whenever the picture is plain or the game
+        // slow, and the picture went soft for it. With room between on and off, so an adaptive
+        // bitrate doesn't make it flicker.
+        if (m_stats.targetKbps >= 40000) m_vrLayerSharpen = true;
+        else if (m_stats.targetKbps < 32000) m_vrLayerSharpen = false;
+        if (m_xr.LayerSettings() && m_vrLayerSharpen) {
             XrCompositionLayerSettingsFB s{XR_TYPE_COMPOSITION_LAYER_SETTINGS_FB};
             s.layerFlags = XR_COMPOSITION_LAYER_SETTINGS_NORMAL_SHARPENING_BIT_FB;
             m_layerSettings.push_back(s);

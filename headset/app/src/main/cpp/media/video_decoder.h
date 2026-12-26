@@ -1,7 +1,8 @@
 // Hardware video decoding into a GL_TEXTURE_EXTERNAL_OES texture, without copies:
 //   Android: MediaCodec -> AImageReader -> AHardwareBuffer -> EGLImage (video_decoder.cpp)
 //   Linux (Steam Frame): V4L2 stateful decoder -> dmabuf -> EGLImage (video_decoder_v4l2.cpp)
-// What both share is in video_decoder_common.cpp.
+// On Vulkan the buffer or dmabuf becomes a Vulkan image instead of an EGLImage (gfx/vk), behind
+// the same texture name. What both platforms share is in video_decoder_common.cpp.
 #pragma once
 
 #include <EGL/egl.h>
@@ -22,6 +23,7 @@
 #include <vector>
 
 #include "../gfx/gl.h"
+#include "../gfx/video_crop.h"
 #include "rc/protocol.h"
 
 namespace rv {
@@ -61,8 +63,8 @@ class VideoDecoder {
     // Returns true when a new frame was latched; `info` describes it.
     bool Latch(DecodedFrameInfo& info);
     GLuint Texture() const { return m_texture; }
-    // Visible part of the texture: {offsetU, offsetV, scaleU, scaleV} (texture space, row 0 at v = 0).
-    const float* Crop() const { return m_crop; }
+    // Where the picture is within the texture (row 0 at v = 0).
+    const VideoCrop& Crop() const { return m_crop; }
 #ifdef __ANDROID__
     bool HasFrame() const { return m_image != nullptr; }
 #else
@@ -115,6 +117,7 @@ class VideoDecoder {
     struct Picture {
         int fd = -1;  // dmabuf
         EGLImageKHR image = EGL_NO_IMAGE_KHR;
+        uint32_t vulkanPicture = 0;  // the same on Vulkan (vkgl::ImportPicture)
         uint32_t frameIndex = 0;
     };
     bool SetUpCapture();
@@ -159,7 +162,7 @@ class VideoDecoder {
 
     // GL side
     GLuint m_texture = 0;
-    float m_crop[4] = {0, 0, 1, 1};
+    VideoCrop m_crop;
 #ifdef __ANDROID__
     AImage* m_image = nullptr;
     EGLImageKHR m_eglImage = EGL_NO_IMAGE_KHR;

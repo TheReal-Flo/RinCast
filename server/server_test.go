@@ -995,9 +995,53 @@ func TestSecurityHeaders(t *testing.T) {
 			t.Fatalf("%s has inline content the CSP blocks: %q", f, m)
 		}
 	}
-	css, _ := webFS.ReadFile("web/app.css")
-	if bytes.Contains(css, []byte("url(")) {
-		t.Fatal("app.css loads a resource (image or font) the CSP may block")
+	// Stylesheets may load the site's own files (style-src, font-src and img-src are 'self'),
+	// nothing from elsewhere and no data: URLs.
+	for _, f := range []string{"web/base.css", "web/app.css", "web/landing.css"} {
+		css, err := webFS.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range regexp.MustCompile(`(?i)(?:url\(\s*|@import\s+)["']?([^"')\s]*)`).FindAllSubmatch(css, -1) {
+			target := string(m[1])
+			own := strings.HasPrefix(target, "/") && !strings.HasPrefix(target, "//")
+			if !own && !strings.HasPrefix(target, "#") && !strings.HasPrefix(target, "url(") {
+				t.Fatalf("%s loads %q, which the CSP blocks", f, target)
+			}
+		}
+	}
+}
+
+// A store that can't be written to (a full disk, a volume gone read-only) only tells the
+// client "Could not issue tokens". The log has to say why, without naming the account.
+func TestInternalErrorsAreLogged(t *testing.T) {
+	var logged bytes.Buffer
+	defer log.SetOutput(log.Writer())
+	log.SetOutput(&logged)
+
+	e := newEnv(t)
+	creds := map[string]any{"email": "ana@example.com", "password": "hunter2hunter2"}
+	e.call("POST", "/auth/register", "", creds, 201)
+	path := e.store.db.Path()
+	if err := e.store.db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err := bolt.Open(path, 0o600, &bolt.Options{ReadOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.store.db = db
+
+	logged.Reset()
+	out := e.call("POST", "/auth/login", "", creds, 500)
+	if out["message"] != "Could not issue tokens" {
+		t.Fatalf("answered %v", out)
+	}
+	if !strings.Contains(logged.String(), "internal error: Could not issue tokens: ") || !strings.Contains(logged.String(), "read-only") {
+		t.Fatalf("the log doesn't give the cause: %q", logged.String())
+	}
+	if strings.Contains(logged.String(), "ana@") {
+		t.Fatalf("logged the account's email: %q", logged.String())
 	}
 }
 

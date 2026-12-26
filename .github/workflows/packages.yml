@@ -1,0 +1,69 @@
+name: Packages
+
+# The versions that need a runner of their own, built and packed the same way for CI and for a
+# release: each job leaves its package as an artifact of the run that called it. The Windows
+# package, the APKs and the server come from ci.yml and release.yml themselves, because only a
+# release signs them.
+on:
+  workflow_call:
+    inputs:
+      retention_days:
+        type: number
+        default: 7
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: macOS streamer
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+      # Build and package only. Capture / input injection need TCC consents a headless
+      # runner can't grant, and hosted runners drop IPv6 link-local multicast, which
+      # core_tests.cpp's discovery check requires. Both work with --test on a real Mac.
+      - name: Build and package
+        run: bash scripts/build-mac.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RinCast-macos-universal
+          path: dist/RinCast-*-macos-universal.zip
+          if-no-files-found: error
+          retention-days: ${{ inputs.retention_days }}
+
+  linux:
+    name: Linux streamer
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      # The session, server, settings and account code the Windows streamer shares with Linux and
+      # macOS, built with the Linux platform parts (docs/LINUX.md): a change that only compiles on
+      # Windows fails here, not later on someone's Linux PC or Mac.
+      - name: Install the build tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake ninja-build pkg-config libcurl4-openssl-dev
+      - name: Build and package
+        run: bash scripts/build-linux.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RinCast-linux-x64-preview
+          path: dist/RinCast-*-linux-x64-preview.tar.gz
+          if-no-files-found: error
+          retention-days: ${{ inputs.retention_days }}
+
+  steam-frame:
+    name: Steam Frame app
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v5
+      # In the runtime the Frame runs native games in, so it links against what is there.
+      - name: Build and package in Steam's Sniper SDK
+        run: >
+          docker run --rm -v "$PWD:/src" -w /src
+          registry.gitlab.steamos.cloud/steamrt/sniper/sdk/arm64:latest sh headset/linux/build.sh --package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RinCast-steam-frame-arm64
+          path: dist/RinCast-*-steam-frame-arm64.tar.gz
+          if-no-files-found: error
+          retention-days: ${{ inputs.retention_days }}

@@ -8,6 +8,9 @@
 #include <sstream>
 
 #include "../vr/steamvr.h"
+#ifdef _WIN32
+#include "oculus_games.h"
+#endif
 #include "rc/platform.h"
 
 namespace rcs {
@@ -79,7 +82,7 @@ static std::map<std::string, int64_t> LastPlayedTimes(const fs::path& steam) {
     return out;
 }
 
-std::vector<Game> GameLibrary::Scan() {
+static std::vector<Game> SteamGames() {
     std::vector<Game> games;
     auto steam = steamvr::SteamPath();
     if (!steam) return games;
@@ -108,6 +111,14 @@ std::vector<Game> GameLibrary::Scan() {
     } catch (const std::exception& e) {
         RC_LOGW("steamapps.vrmanifest parse error: %s", e.what());
     }
+    return games;
+}
+
+std::vector<Game> GameLibrary::Scan() {
+    std::vector<Game> games = SteamGames();
+#ifdef _WIN32
+    for (auto& g : oculus::Scan()) games.push_back(std::move(g));
+#endif
     std::sort(games.begin(), games.end(), [](const Game& a, const Game& b) {
         if (a.lastPlayed != b.lastPlayed) return a.lastPlayed > b.lastPlayed;
         return a.name < b.name;
@@ -121,6 +132,9 @@ bool GameLibrary::Launch(const std::string& id) {
     for (const auto& g : m_cache) {
         if (g.id == id) {
             RC_LOGI("Launching %s", g.name.c_str());
+#ifdef _WIN32
+            if (g.source == "oculus") return oculus::Launch(g);
+#endif
             return OpenExternal(g.launchUrl);
         }
     }

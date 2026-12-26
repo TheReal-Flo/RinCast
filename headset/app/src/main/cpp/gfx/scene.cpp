@@ -77,12 +77,13 @@ void main() {
 
 static const char* kPanelExtFs = R"(
 uniform samplerExternalOES uTex;
-uniform vec4 uCrop;  // visible part of the decoder buffer: offset.xy, scale.zw
+uniform vec4 uCrop;      // where the picture is in the decoder's buffer: offset.xy, scale.zw
+uniform vec4 uCropEdge;  // the least (xy) and the most (zw) a sample may be at: not into the padding
 void main() {
     float m = cornerMask();
     if (uHole == 1) { if (m < 0.5) discard; oColor = vec4(0.0); return; }
     // Video is gamma encoded; linearize because eye buffers are sRGB targets.
-    vec3 g = texture(uTex, uCrop.xy + vUv * uCrop.zw).rgb;
+    vec3 g = texture(uTex, clamp(uCrop.xy + vUv * uCrop.zw, uCropEdge.xy, uCropEdge.zw)).rgb;
     vec4 c = vec4(mix(g / 12.92, pow((g + 0.055) / 1.055, vec3(2.4)), step(0.04045, g)), 1.0);
     oColor = vec4(c.rgb * uBrightness, 1.0) * uOpacity * m;
     if (oColor.a < 0.02) discard;
@@ -166,98 +167,103 @@ vec2 Foveate(vec2 uv) {
     float x = FoveaAxis(uv.x * 2.0 - eye, a.x, uFoveaLayout.y);
     return vec2((x + eye) * 0.5, FoveaAxis(uv.y, a.y, uFoveaLayout.z));
 }
+// Whether the frame has every pixel of this point: all of a frame that isn't foveated, and
+// the full-density square of one that is.
+bool FullDetail(vec2 uv) {
+    if (uFoveated == 0) return true;
+    float eye = uv.x < 0.5 ? 0.0 : 1.0;
+    vec2 a = eye < 0.5 ? uFoveaStart.xy : uFoveaStart.zw;
+    vec2 p = vec2(uv.x * 2.0 - eye, uv.y);
+    return all(greaterThanEqual(p, a)) && all(lessThan(p, a + uFoveaLayout.x));
+}
+)";
+// Catmull-Rom interpolation of TAP(coordinate) around `at`, a position in pixels of size
+// `px`, through nine bilinear samples instead of sixteen single ones. Where a picture is
+// enlarged, one bilinear sample a pixel blurs it and lets its pixel grid show through as
+// shimmer; this keeps more of both (measured with tools/clarity-bench).
+#define RC_CATMULL_ROM(TAP, at, px)                                                              \
+    "vec2 c_ = floor((" at ") - 0.5) + 0.5, f_ = (" at ") - c_;\n"                                \
+    "vec2 w0_ = f_ * (-0.5 + f_ * (1.0 - 0.5 * f_)), w1_ = 1.0 + f_ * f_ * (-2.5 + 1.5 * f_);\n"  \
+    "vec2 w2_ = f_ * (0.5 + f_ * (2.0 - 1.5 * f_)), w3_ = f_ * f_ * (-0.5 + 0.5 * f_);\n"         \
+    "vec2 w12_ = w1_ + w2_;\n"                                                                    \
+    "vec2 t0_ = (c_ - 1.0) * (" px "), t12_ = (c_ + w2_ / w12_) * (" px "), t3_ = (c_ + 2.0) * (" px ");\n" \
+    "vec3 sum_ = " TAP "(vec2(t0_.x, t0_.y)) * (w0_.x * w0_.y) + " TAP "(vec2(t12_.x, t0_.y)) * (w12_.x * w0_.y) + " TAP "(vec2(t3_.x, t0_.y)) * (w3_.x * w0_.y)\n" \
+    "    + " TAP "(vec2(t0_.x, t12_.y)) * (w0_.x * w12_.y) + " TAP "(vec2(t12_.x, t12_.y)) * (w12_.x * w12_.y) + " TAP "(vec2(t3_.x, t12_.y)) * (w3_.x * w12_.y)\n" \
+    "    + " TAP "(vec2(t0_.x, t3_.y)) * (w0_.x * w3_.y) + " TAP "(vec2(t12_.x, t3_.y)) * (w12_.x * w3_.y) + " TAP "(vec2(t3_.x, t3_.y)) * (w3_.x * w3_.y);\n"
+// A point of a decoded picture (uv 0..1 across it), sharpened when asked for.
+//
+// The headset's compositor stretches the picture to its display, most in the middle of the
+// lens, and that softens it. Sharpening gives fine contrast back: each pixel is pushed away
+// from the average of its four neighbours, more where they are alike and less at an edge that
+// is strong already, which keeps edges from ringing. The approach is that of AMD's FidelityFX
+// Contrast Adaptive Sharpening. Measured with tools/clarity-bench, the picture is closest to
+// what a game would show drawn straight at the display's pixels at a strength of about 0.6.
+// The setting starts a little below that: a Quest's compositor sharpens as well.
+static const char* kVideoFs = R"(
+uniform samplerExternalOES uTex;
+uniform vec4 uCrop;      // where the picture is in the decoder's buffer: offset.xy, scale.zw
+uniform vec4 uCropEdge;  // the least (xy) and the most (zw) a sample may be at: not into the padding
+uniform vec3 uSharpen;   // strength, 0 = off (x); one pixel of the picture in texture coordinates (yz)
+uniform int uFine;       // 1: the squeezed part of a foveated frame through VideoStretched
+vec3 Texel(vec2 t) { return texture(uTex, clamp(t, uCropEdge.xy, uCropEdge.zw)).rgb; }
+vec3 Video(vec2 uv) {
+    vec2 t = uCrop.xy + uv * uCrop.zw;
+    vec3 c = Texel(t);
+    if (uSharpen.x <= 0.0) return c;
+    vec3 n = Texel(t - vec2(0.0, uSharpen.z)), s = Texel(t + vec2(0.0, uSharpen.z));
+    vec3 w = Texel(t - vec2(uSharpen.y, 0.0)), e = Texel(t + vec2(uSharpen.y, 0.0));
+    vec3 lo = min(c, min(min(n, s), min(w, e))), hi = max(c, max(max(n, s), max(w, e)));
+    // How far the brightest and darkest of them are from clipping, against how bright they are.
+    vec3 room = sqrt(clamp(min(lo, 1.0 - hi) / max(hi, vec3(1e-4)), 0.0, 1.0));
+    vec3 k = room * (-0.2 * uSharpen.x);
+    return clamp((c + (n + s + w + e) * k) / (1.0 + 4.0 * k), 0.0, 1.0);
+}
+// The same point where a foveated frame was squeezed, and is stretched back here: with one
+// bilinear sample and no sharpening, or (uFine, with Upscaling on) a Catmull-Rom filter, which
+// is 0.6 dB closer there for nine samples a pixel. The cheap way is the usual one: this is the
+// part of the picture the eyes aren't on, and most of its pixels.
+vec3 VideoStretched(vec2 uv) {
+    if (uFine == 0 || uSharpen.y <= 0.0) return Texel(uCrop.xy + uv * uCrop.zw);
+)"
+    RC_CATMULL_ROM("Texel", "(uCrop.xy + uv * uCrop.zw) / uSharpen.yz", "uSharpen.yz")
+    R"(    return clamp(sum_, 0.0, 1.0);
+}
+// A point of the picture as it was before any squeezing (uv 0..1 across both eyes, y from the top).
+vec3 Picture(vec2 uv) { return FullDetail(uv) ? Video(Foveate(uv)) : VideoStretched(Foveate(uv)); }
 )";
 static const char* kBlitExtFs = R"(
-uniform samplerExternalOES uTex;
-uniform vec4 uCrop;  // visible part of the decoder buffer: offset.xy, scale.zw
 in vec2 vUv;
 out vec4 oColor;
 // Layer swapchains are sRGB: ToLayer() linearizes the gamma-encoded video, or with sRGB writes
 // off leaves it as it is.
 void main() {
-    vec2 uv = Foveate(vec2(vUv.x, 1.0 - vUv.y));
-    vec3 g = texture(uTex, uCrop.xy + uv * uCrop.zw).rgb;
+    vec3 g = Picture(vec2(vUv.x, 1.0 - vUv.y));
     oColor = vec4(ToLayer(g), 1.0);
 }
 )";
-// The video as it is, gamma-encoded: the upscaler's input. External textures can't be gathered.
+// The video as it is, gamma-encoded: what the upscaler and frame generation work from.
 static const char* kBlitExtGammaFs = R"(
-uniform samplerExternalOES uTex;
-uniform vec4 uCrop;
 in vec2 vUv;
 out vec4 oColor;
-void main() {
-    vec2 uv = Foveate(vec2(vUv.x, 1.0 - vUv.y));
-    oColor = vec4(texture(uTex, uCrop.xy + uv * uCrop.zw).rgb, 1.0);
-}
+void main() { oColor = vec4(Picture(vec2(vUv.x, 1.0 - vUv.y)), 1.0); }
 )";
-// Snapdragon Game Super Resolution 1, RGBA mode, from Qualcomm's sgsr1_shader_mobile.frag.
-// Copyright (c) 2025, Qualcomm Innovation Center, Inc. SPDX-License-Identifier: BSD-3-Clause
-// Adapted: names, and the result goes through ToLayer() for the sRGB swapchain.
-static const char* kGsrFs = R"(
-precision mediump float;
-uniform highp vec4 uViewport;  // 1/width, 1/height, width, height
-uniform mediump sampler2D uTex;
-in highp vec2 vUv;
+// The kept picture enlarged into a larger layer (the "Upscaling" setting). The compositor
+// then has less stretching left to do with its one bilinear sample, which is where a stream
+// loses most of its sharpness: measured, a 100% stream shown through a layer one and a half
+// times its size is 1.5 dB closer to what the display could show, and shimmers less. (Up to
+// 1.2.x this was Snapdragon Game Super Resolution. Catmull-Rom on the sharpened picture came
+// out closer to the original, with a fifth less shimmer, for fewer samples.)
+static const char* kEnlargeFs =
+    R"(
+uniform sampler2D uTex;
+uniform vec4 uViewport;  // 1/width, 1/height, width, height of the kept picture
+in vec2 vUv;
 out vec4 oColor;
-float fastLanczos2(float x) {
-    float wA = x - 4.0;
-    float wB = x * wA - wA;
-    wA *= wA;
-    return wB * wA;
-}
-vec2 weightY(float dx, float dy, float c, float std) {
-    float x = ((dx * dx) + (dy * dy)) * 0.55 + clamp(abs(c) * std, 0.0, 1.0);
-    float w = fastLanczos2(x);
-    return vec2(w, w * c);
-}
+vec3 Kept(vec2 t) { return texture(uTex, t).rgb; }
 void main() {
-    const int mode = 1;
-    const float edgeThreshold = 8.0 / 255.0;
-    const float edgeSharpness = 2.0;
-    vec4 color;
-    color.xyz = textureLod(uTex, vUv, 0.0).xyz;
-    highp vec2 imgCoord = (vUv * uViewport.zw) + vec2(-0.5, 0.5);
-    highp vec2 imgCoordPixel = floor(imgCoord);
-    highp vec2 coord = imgCoordPixel * uViewport.xy;
-    vec2 pl = imgCoord - imgCoordPixel;
-    vec4 left = textureGather(uTex, coord, mode);
-    float edgeVote = abs(left.z - left.y) + abs(color[mode] - left.y) + abs(color[mode] - left.z);
-    if (edgeVote > edgeThreshold) {
-        coord.x += uViewport.x;
-        vec4 right = textureGather(uTex, coord + vec2(uViewport.x, 0.0), mode);
-        vec4 upDown;
-        upDown.xy = textureGather(uTex, coord + vec2(0.0, -uViewport.y), mode).wz;
-        upDown.zw = textureGather(uTex, coord + vec2(0.0, uViewport.y), mode).yx;
-        float mean = (left.y + left.z + right.x + right.w) * 0.25;
-        left = left - vec4(mean);
-        right = right - vec4(mean);
-        upDown = upDown - vec4(mean);
-        color.w = color[mode] - mean;
-        float sum = abs(left.x) + abs(left.y) + abs(left.z) + abs(left.w) + abs(right.x) + abs(right.y) + abs(right.z) +
-                    abs(right.w) + abs(upDown.x) + abs(upDown.y) + abs(upDown.z) + abs(upDown.w);
-        float std = 2.181818 / sum;
-        vec2 aWY = weightY(pl.x, pl.y + 1.0, upDown.x, std);
-        aWY += weightY(pl.x - 1.0, pl.y + 1.0, upDown.y, std);
-        aWY += weightY(pl.x - 1.0, pl.y - 2.0, upDown.z, std);
-        aWY += weightY(pl.x, pl.y - 2.0, upDown.w, std);
-        aWY += weightY(pl.x + 1.0, pl.y - 1.0, left.x, std);
-        aWY += weightY(pl.x, pl.y - 1.0, left.y, std);
-        aWY += weightY(pl.x, pl.y, left.z, std);
-        aWY += weightY(pl.x + 1.0, pl.y, left.w, std);
-        aWY += weightY(pl.x - 1.0, pl.y - 1.0, right.x, std);
-        aWY += weightY(pl.x - 2.0, pl.y - 1.0, right.y, std);
-        aWY += weightY(pl.x - 2.0, pl.y, right.z, std);
-        aWY += weightY(pl.x - 1.0, pl.y, right.w, std);
-        float finalY = aWY.y / aWY.x;
-        float maxY = max(max(left.y, left.z), max(right.x, right.w));
-        float minY = min(min(left.y, left.z), min(right.x, right.w));
-        finalY = clamp(edgeSharpness * finalY, minY, maxY);
-        float deltaY = clamp(finalY - color.w, -23.0 / 255.0, 23.0 / 255.0);
-        color.xyz = clamp(color.xyz + deltaY, 0.0, 1.0);
-    }
-    highp vec3 g = color.xyz;
-    oColor = vec4(ToLayer(g), 1.0);
+)"
+    RC_CATMULL_ROM("Kept", "vUv * uViewport.zw", "uViewport.xy")
+    R"(    oColor = vec4(ToLayer(clamp(sum_, 0.0, 1.0)), 1.0);
 }
 )";
 static const char* kKeptFs = R"(
@@ -314,11 +320,11 @@ bool SceneRenderer::Init() {
         ? "vec3 ToLayer(vec3 g) { return g; }\n"
         : "vec3 ToLayer(vec3 g) { return mix(g / 12.92, pow((g + 0.055) / 1.055, vec3(2.4)), step(0.04045, g)); }\n";
     const std::string ext = "#extension GL_OES_EGL_image_external_essl3 : require\n";
-    const std::string blitExt = ext + toLayer + kFoveateFs + kBlitExtFs;
-    const std::string blitExtGamma = ext + kFoveateFs + kBlitExtGammaFs;
+    const std::string blitExt = ext + toLayer + kFoveateFs + kVideoFs + kBlitExtFs;
+    const std::string blitExtGamma = ext + kFoveateFs + kVideoFs + kBlitExtGammaFs;
     // Optional: without it, upscaling just stays off.
     m_upscalerReady = m_blitExtGamma.Build(kBlitVs, blitExtGamma.c_str(), "blitExtGamma");
-    m_upscalerReady = m_gsr.Build(kBlitVs, (toLayer + kGsrFs).c_str(), "gsr") && m_upscalerReady;
+    m_upscalerReady = m_enlarge.Build(kBlitVs, (toLayer + kEnlargeFs).c_str(), "enlarge") && m_upscalerReady;
     m_upscalerReady = m_kept.Build(kBlitVs, (toLayer + kKeptFs).c_str(), "kept") && m_upscalerReady;
     m_upscalerReady = m_keptMoved.Build(kBlitVs, (toLayer + kKeptMovedFs).c_str(), "keptMoved") && m_upscalerReady;
     ok &= m_blitExt.Build(kBlitVs, blitExt.c_str(), "blitExt");
@@ -353,7 +359,10 @@ void SceneRenderer::Panel(const PanelDraw& p) {
     glUniform1f(prog.Uniform("uBrightness"), p.brightness);
     glUniform1f(prog.Uniform("uCorner"), p.cornerRadius);
     glUniform1i(prog.Uniform("uHole"), !p.holePunch ? 0 : p.holeFromAlpha ? 2 : 1);
-    if (p.source == PanelSource::External) glUniform4fv(prog.Uniform("uCrop"), 1, p.crop);
+    if (p.source == PanelSource::External) {
+        glUniform4f(prog.Uniform("uCrop"), p.crop.offset[0], p.crop.offset[1], p.crop.scale[0], p.crop.scale[1]);
+        glUniform4f(prog.Uniform("uCropEdge"), p.crop.least[0], p.crop.least[1], p.crop.most[0], p.crop.most[1]);
+    }
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(p.source == PanelSource::External ? GL_TEXTURE_EXTERNAL_OES : GL_TEXTURE_2D, p.texture);
     glUniform1i(prog.Uniform("uTex"), 0);
@@ -445,9 +454,18 @@ static void SetFoveation(const Program& p, const VideoFoveation* f) {
     glUniform3f(p.Uniform("uFoveaLayout"), f->size, f->density[0], f->density[1]);
 }
 
-void SceneRenderer::BlitExternal(GLuint texture, int width, int height, const float* crop, float u0, float v0, float u1,
-                                 float v1, const VideoFoveation* foveation) {
-    static const float kFull[4] = {0, 0, 1, 1};
+// Where the picture is in its texture and how much it is sharpened (kVideoFs).
+static void SetVideo(const Program& p, const VideoCrop* crop, float sharpen, bool fine) {
+    static const VideoCrop kWhole;
+    const VideoCrop& c = crop ? *crop : kWhole;
+    glUniform4f(p.Uniform("uCrop"), c.offset[0], c.offset[1], c.scale[0], c.scale[1]);
+    glUniform4f(p.Uniform("uCropEdge"), c.least[0], c.least[1], c.most[0], c.most[1]);
+    glUniform3f(p.Uniform("uSharpen"), c.texel[0] > 0 ? sharpen : 0.f, c.texel[0], c.texel[1]);
+    glUniform1i(p.Uniform("uFine"), fine ? 1 : 0);
+}
+
+void SceneRenderer::BlitExternal(GLuint texture, int width, int height, const VideoCrop* crop, float u0, float v0, float u1,
+                                 float v1, const VideoFoveation* foveation, float sharpen) {
     glViewport(0, 0, width, height);
     glDisable(GL_BLEND);
     glDisable(GL_DEPTH_TEST);
@@ -455,7 +473,7 @@ void SceneRenderer::BlitExternal(GLuint texture, int width, int height, const fl
     RawSrgbWrites raw(m_rawSrgbWrites);
     m_blitExt.Use();
     glUniform4f(m_blitExt.Uniform("uRect"), u0, v0, u1, v1);
-    glUniform4fv(m_blitExt.Uniform("uCrop"), 1, crop ? crop : kFull);
+    SetVideo(m_blitExt, crop, sharpen, false);
     SetFoveation(m_blitExt, foveation);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_EXTERNAL_OES, texture);
@@ -464,33 +482,33 @@ void SceneRenderer::BlitExternal(GLuint texture, int width, int height, const fl
     glDrawArrays(GL_TRIANGLES, 0, 3);
 }
 
-void SceneRenderer::KeepVideo(GLuint texture, const float* crop, int width, int height, const VideoFoveation* foveation) {
-    static const float kFull[4] = {0, 0, 1, 1};
-    if (width != m_gsrWidth || height != m_gsrHeight) {
-        if (m_gsrFbo) glDeleteFramebuffers(1, &m_gsrFbo);
-        if (m_gsrTexture) glDeleteTextures(1, &m_gsrTexture);
-        glGenTextures(1, &m_gsrTexture);
-        glBindTexture(GL_TEXTURE_2D, m_gsrTexture);
+void SceneRenderer::KeepVideo(GLuint texture, const VideoCrop* crop, int width, int height, const VideoFoveation* foveation,
+                              float sharpen, bool fine) {
+    if (width != m_keptWidth || height != m_keptHeight) {
+        if (m_keptFbo) glDeleteFramebuffers(1, &m_keptFbo);
+        if (m_keptTexture) glDeleteTextures(1, &m_keptTexture);
+        glGenTextures(1, &m_keptTexture);
+        glBindTexture(GL_TEXTURE_2D, m_keptTexture);
         glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, width, height);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glGenFramebuffers(1, &m_gsrFbo);
-        glBindFramebuffer(GL_FRAMEBUFFER, m_gsrFbo);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_gsrTexture, 0);
-        m_gsrWidth = width;
-        m_gsrHeight = height;
+        glGenFramebuffers(1, &m_keptFbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, m_keptFbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_keptTexture, 0);
+        m_keptWidth = width;
+        m_keptHeight = height;
     }
     glDisable(GL_BLEND);
     glDisable(GL_DEPTH_TEST);
     glBindVertexArray(EmptyVao());
-    glBindFramebuffer(GL_FRAMEBUFFER, m_gsrFbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, m_keptFbo);
     glViewport(0, 0, width, height);
     DiscardTarget();
     m_blitExtGamma.Use();
     glUniform4f(m_blitExtGamma.Uniform("uRect"), 0, 0, 1, 1);
-    glUniform4fv(m_blitExtGamma.Uniform("uCrop"), 1, crop ? crop : kFull);
+    SetVideo(m_blitExtGamma, crop, sharpen, fine);
     SetFoveation(m_blitExtGamma, foveation);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_EXTERNAL_OES, texture);
@@ -503,12 +521,12 @@ void SceneRenderer::DrawKeptUpscaled(GLuint dstFbo, int dstW, int dstH) {
     glViewport(0, 0, dstW, dstH);
     DiscardTarget();
     RawSrgbWrites raw(m_rawSrgbWrites);
-    m_gsr.Use();
-    glUniform4f(m_gsr.Uniform("uRect"), 0, 0, 1, 1);
-    glUniform4f(m_gsr.Uniform("uViewport"), 1.f / m_gsrWidth, 1.f / m_gsrHeight, float(m_gsrWidth), float(m_gsrHeight));
+    m_enlarge.Use();
+    glUniform4f(m_enlarge.Uniform("uRect"), 0, 0, 1, 1);
+    glUniform4f(m_enlarge.Uniform("uViewport"), 1.f / m_keptWidth, 1.f / m_keptHeight, float(m_keptWidth), float(m_keptHeight));
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, m_gsrTexture);
-    glUniform1i(m_gsr.Uniform("uTex"), 0);
+    glBindTexture(GL_TEXTURE_2D, m_keptTexture);
+    glUniform1i(m_enlarge.Uniform("uTex"), 0);
     glBindVertexArray(EmptyVao());
     glDrawArrays(GL_TRIANGLES, 0, 3);
 }
@@ -521,7 +539,7 @@ void SceneRenderer::DrawKept(GLuint dstFbo, int dstW, int dstH) {
     m_kept.Use();
     glUniform4f(m_kept.Uniform("uRect"), 0, 0, 1, 1);
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, m_gsrTexture);
+    glBindTexture(GL_TEXTURE_2D, m_keptTexture);
     glUniform1i(m_kept.Uniform("uTex"), 0);
     glBindVertexArray(EmptyVao());
     glDrawArrays(GL_TRIANGLES, 0, 3);
@@ -539,7 +557,7 @@ void SceneRenderer::DrawKeptMoved(GLuint dstFbo, int dstW, int dstH, float scale
     glUniform2f(m_keptMoved.Uniform("uScale"), scaleX, scaleY);
     glUniform2f(m_keptMoved.Uniform("uField"), fieldU, fieldV);
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, m_gsrTexture);
+    glBindTexture(GL_TEXTURE_2D, m_keptTexture);
     glUniform1i(m_keptMoved.Uniform("uTex"), 0);
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, m_motionTexture);

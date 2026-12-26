@@ -134,10 +134,14 @@ void VtEncoder::SetBitrate(uint32_t kbps) {
 bool VtEncoder::Encode(CVPixelBufferRef input, bool forceKeyframe, EncodedFrame& out) {
     if (!m_session || !input) return false;
     m_haveOutput = false;
-    const CMTime pts = CMTimeMake(m_frame++, 1000000);
+    // Frames one frame time apart, whenever they really come: the bitrate is meant per frame at
+    // the configured rate (a stream at half rate asks for twice the bitrate, see DesktopPacer),
+    // and VideoToolbox holds the average and the data rate limit against these times.
+    const int32_t scale = int32_t((m_config.fps > 0 ? m_config.fps : 60.f) * 1000);
+    const CMTime pts = CMTimeMake(m_frame++ * 1000, scale);
     NSDictionary* props = forceKeyframe ? @{(id)kVTEncodeFrameOptionKey_ForceKeyFrame: @YES} : nil;
     const OSStatus status =
-        VTCompressionSessionEncodeFrame(m_session, input, pts, kCMTimeInvalid, (__bridge CFDictionaryRef)props, nullptr, nullptr);
+        VTCompressionSessionEncodeFrame(m_session, input, pts, CMTimeMake(1000, scale), (__bridge CFDictionaryRef)props, nullptr, nullptr);
     if (status != noErr) {
         RC_LOGW("VideoToolbox: encoding failed (%d)", int(status));
         return false;

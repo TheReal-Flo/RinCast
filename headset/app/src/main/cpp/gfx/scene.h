@@ -5,6 +5,7 @@
 #include "gl.h"
 #include "math.h"
 #include "ui_renderer.h"
+#include "video_crop.h"
 
 namespace rv {
 
@@ -29,7 +30,7 @@ struct PanelDraw {
     bool holePunch = false; // write (0,0,0,0) to reveal a compositor layer underneath
     bool holeFromAlpha = false;  // ... only as far as the texture covers (a UI canvas's rounded card)
     float brightness = 1;
-    float crop[4] = {0, 0, 1, 1};  // external video: visible part of the decoder buffer
+    VideoCrop crop;  // external video: where the picture is in the decoder's buffer
 };
 
 class SceneRenderer {
@@ -45,14 +46,16 @@ class SceneRenderer {
     void ControllerOrb(const Pose& aim, const Color& c);
 
     // Copies an external (video) texture into the currently bound framebuffer.
-    // crop: VideoDecoder::Crop() (null = whole texture).
-    void BlitExternal(GLuint texture, int width, int height, const float* crop = nullptr, float u0 = 0, float v0 = 0,
-                      float u1 = 1, float v1 = 1, const VideoFoveation* foveation = nullptr);
+    // crop: VideoDecoder::Crop() (null = whole texture). sharpen: 0 (off) to 1, see kVideoFs.
+    void BlitExternal(GLuint texture, int width, int height, const VideoCrop* crop = nullptr, float u0 = 0, float v0 = 0,
+                      float u1 = 1, float v1 = 1, const VideoFoveation* foveation = nullptr, float sharpen = 0);
     bool UpscalerReady() const { return m_upscalerReady; }
     // Keeps a width x height video frame as a normal texture, gamma-encoded, then draws it to dstFbo:
-    void KeepVideo(GLuint texture, const float* crop, int width, int height, const VideoFoveation* foveation = nullptr);
+    // fine: the squeezed part of a foveated frame stretched back with a better filter (Upscaling).
+    void KeepVideo(GLuint texture, const VideoCrop* crop, int width, int height, const VideoFoveation* foveation = nullptr,
+                   float sharpen = 0, bool fine = false);
     void DrawKept(GLuint dstFbo, int dstW, int dstH);
-    void DrawKeptUpscaled(GLuint dstFbo, int dstW, int dstH);  // through Snapdragon Game Super Resolution
+    void DrawKeptUpscaled(GLuint dstFbo, int dstW, int dstH);  // enlarged, with a Catmull-Rom filter
     // With its contents moved along the motion field, for frame generation. scaleX, scaleY: a
     // full field value, as a part of the picture. fieldU, fieldV: picture to field coordinates.
     void DrawKeptMoved(GLuint dstFbo, int dstW, int dstH, float scaleX, float scaleY, float fieldU, float fieldV);
@@ -62,13 +65,13 @@ class SceneRenderer {
     void Blit2DAlpha(GLuint texture, int width, int height, float alpha);
 
    private:
-    Program m_panel2D, m_panelExt, m_beam, m_dot, m_blitExt, m_blit2D, m_blitExtGamma, m_gsr, m_kept, m_keptMoved;
+    Program m_panel2D, m_panelExt, m_beam, m_dot, m_blitExt, m_blit2D, m_blitExtGamma, m_enlarge, m_kept, m_keptMoved;
     GLuint m_motionTexture = 0;
     int m_motionWidth = 0, m_motionHeight = 0;
     bool m_upscalerReady = false;
     bool m_rawSrgbWrites = false;  // GL_EXT_sRGB_write_control: video goes into sRGB images as it is
-    GLuint m_gsrTexture = 0, m_gsrFbo = 0;
-    int m_gsrWidth = 0, m_gsrHeight = 0;
+    GLuint m_keptTexture = 0, m_keptFbo = 0;
+    int m_keptWidth = 0, m_keptHeight = 0;
     GLuint m_gridVao = 0, m_gridVbo = 0;
     int m_gridSegments = 48;
     Mat4 m_viewProj;

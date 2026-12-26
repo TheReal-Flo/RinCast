@@ -36,6 +36,7 @@
 #include "nlohmann/json.hpp"
 #include "openvr/openvr_driver.h"
 #include "vr_bridge.h"
+#include "layer_blit.h"
 #include "rc/battery.h"
 
 #pragma comment(lib, "d3d11.lib")
@@ -676,33 +677,6 @@ class HandDevice : public vr::ITrackedDeviceServerDriver {
 // ---------------------------------------------------------------------------
 // HMD (direct mode)
 // ---------------------------------------------------------------------------
-static const char* kBlitShader = R"(
-Texture2D tex : register(t0);
-SamplerState samp : register(s0);
-cbuffer Layer : register(b0) { float4 rect; };  // uMin, vMin, uMax, vMax of the source
-struct V { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
-V vs(uint id : SV_VertexID) {
-    float2 c = float2((id << 1) & 2, id & 2);
-    V o; o.pos = float4(c * float2(2, -2) + float2(-1, 1), 0, 1); o.uv = lerp(rect.xy, rect.zw, c); return o;
-}
-// SteamVR usually renders larger than the stream (its resolution setting, 150% on a fast GPU).
-// One bilinear sample per pixel would then skip most of the game's pixels: fine detail shimmers
-// and edges crawl. Shrinking, each pixel averages the ones it covers instead, from a 4x4 grid
-// of bilinear samples spread over them.
-float4 ps(V i) : SV_Target {
-    float w, h;
-    tex.GetDimensions(w, h);
-    const float2 covered = float2(abs(ddx(i.uv.x)) * w, abs(ddy(i.uv.y)) * h);  // source pixels per pixel
-    if (covered.x <= 1.05 && covered.y <= 1.05) return tex.Sample(samp, i.uv);
-    const float2 step = max(covered, 1.0) / (4.0 * float2(w, h));
-    float4 sum = 0;
-    [unroll] for (int y = 0; y < 4; y++)
-        [unroll] for (int x = 0; x < 4; x++)
-            sum += tex.SampleLevel(samp, i.uv + (float2(x, y) - 1.5) * step, 0);
-    return sum / 16;
-}
-)";
-
 class Hmd : public vr::ITrackedDeviceServerDriver, public vr::IVRDisplayComponent,
             public vr::IVRDriverDirectModeComponent {
    public:
@@ -1123,20 +1097,24 @@ class Hmd : public vr::ITrackedDeviceServerDriver, public vr::IVRDisplayComponen
             Log("GPU priority for the frame copy: %s", SUCCEEDED(hr) ? "raised" : "unchanged (refused)");
         }
         ComPtr<ID3DBlob> vs, ps, err;
-        D3DCompile(kBlitShader, strlen(kBlitShader), nullptr, nullptr, nullptr, "vs", "vs_5_0", 0, 0, &vs, &err);
-        D3DCompile(kBlitShader, strlen(kBlitShader), nullptr, nullptr, nullptr, "ps", "ps_5_0", 0, 0, &ps, &err);
-        if (!vs || !ps) {
+        const char* source = rcvr::kLayerBlitShader;
+        ComPtr<ID3DBlob> shrink;
+        D3DCompile(source, strlen(source), nullptr, nullptr, nullptr, "vs", "vs_5_0", 0, 0, &vs, &err);
+        D3DCompile(source, strlen(source), nullptr, nullptr, nullptr, "ps", "ps_5_0", 0, 0, &ps, &err);
+        D3DCompile(source, strlen(source), nullptr, nullptr, nullptr, "psResize", "ps_5_0", 0, 0, &shrink, &err);
+        if (!vs || !ps || !shrink) {
             Log("Shader compile failed");
             return;
         }
         m_device->CreateVertexShader(vs->GetBufferPointer(), vs->GetBufferSize(), nullptr, &m_vs);
         m_device->CreatePixelShader(ps->GetBufferPointer(), ps->GetBufferSize(), nullptr, &m_ps);
+        m_device->CreatePixelShader(shrink->GetBufferPointer(), shrink->GetBufferSize(), nullptr, &m_psResize);
         D3D11_SAMPLER_DESC sd{};
         sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
         sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
         m_device->CreateSamplerState(&sd, &m_sampler);
         D3D11_BUFFER_DESC bd{};
-        bd.ByteWidth = 16;
+        bd.ByteWidth = sizeof(LayerConstants);
         bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
         m_device->CreateBuffer(&bd, nullptr, &m_rectBuffer);
         D3D11_BLEND_DESC bl{};
@@ -1215,24 +1193,84 @@ class Hmd : public vr::ITrackedDeviceServerDriver, public vr::IVRDisplayComponen
         rtvd.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
         ComPtr<ID3D11RenderTargetView> rtv;
         if (FAILED(m_device->CreateRenderTargetView(dst, &rtvd, &rtv))) return;
-        const float rect[4] = {b.uMin, b.vMin, b.uMax, b.vMax};
-        m_ctx->UpdateSubresource(m_rectBuffer.Get(), 0, nullptr, rect, 0, 0);
-        m_ctx->RSSetViewports(1, &vp);
-        m_ctx->OMSetRenderTargets(1, rtv.GetAddressOf(), nullptr);
-        m_ctx->OMSetBlendState(blend ? m_blend.Get() : nullptr, nullptr, 0xFFFFFFFF);
         m_ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         m_ctx->IASetInputLayout(nullptr);
         m_ctx->VSSetShader(m_vs.Get(), nullptr, 0);
         m_ctx->VSSetConstantBuffers(0, 1, m_rectBuffer.GetAddressOf());
-        m_ctx->PSSetShader(m_ps.Get(), nullptr, 0);
-        m_ctx->PSSetShaderResources(0, 1, srv.GetAddressOf());
+        m_ctx->PSSetConstantBuffers(0, 1, m_rectBuffer.GetAddressOf());
         m_ctx->PSSetSamplers(0, 1, m_sampler.GetAddressOf());
         m_ctx->RSSetState(nullptr);
+        // The part of the source this eye is, in its pixels, against the pixels it becomes.
+        const float partW = sdesc.Width * std::fabs(b.uMax - b.uMin), partH = sdesc.Height * std::fabs(b.vMax - b.vMin);
+        const float ratioX = partW / vp.Width, ratioY = partH / vp.Height;
+        Between* between = rcvr::SameSize(partW, vp.Width) && rcvr::SameSize(partH, vp.Height)
+                               ? nullptr : BetweenFor(UINT(vp.Width), UINT(std::lround(partH)));
+        if (between) {
+            // SteamVR renders at another size than the stream's: resized with a Lanczos filter,
+            // across into a picture in between and then down into the frame (see layer_blit.h).
+            const float u0 = (std::min)(b.uMin, b.uMax), u1 = (std::max)(b.uMin, b.uMax);
+            const LayerConstants across{{b.uMin, b.vMin, b.uMax, b.vMax},
+                                        {1, 0, rcvr::ResizeKernel(ratioX), 0},
+                                        {u0 + 0.5f / sdesc.Width, u1 - 0.5f / sdesc.Width, 0, 0}};
+            DrawPass(m_psResize.Get(), srv.Get(), between->rtv.Get(), {0, 0, float(between->width), float(between->height), 0, 1},
+                     across, false);
+            const LayerConstants down{{0, 0, 1, 1}, {0, 1, rcvr::ResizeKernel(ratioY), 0}, {0.5f / between->height, 1 - 0.5f / between->height, 0, 0}};
+            DrawPass(m_psResize.Get(), between->srv.Get(), rtv.Get(), vp, down, blend);
+        } else {
+            DrawPass(m_ps.Get(), srv.Get(), rtv.Get(), vp, LayerConstants{{b.uMin, b.vMin, b.uMax, b.vMax}, {}, {}}, blend);
+        }
+        ID3D11RenderTargetView* nullRtv = nullptr;
+        m_ctx->OMSetRenderTargets(1, &nullRtv, nullptr);
+    }
+
+    struct LayerConstants {  // cbuffer Layer in layer_blit.h
+        float rect[4], filter[4], edge[4];
+    };
+    void DrawPass(ID3D11PixelShader* ps, ID3D11ShaderResourceView* srv, ID3D11RenderTargetView* rtv, const D3D11_VIEWPORT& vp,
+                  const LayerConstants& constants, bool blend) {
+        m_ctx->UpdateSubresource(m_rectBuffer.Get(), 0, nullptr, &constants, 0, 0);
+        m_ctx->RSSetViewports(1, &vp);
+        m_ctx->OMSetRenderTargets(1, &rtv, nullptr);
+        m_ctx->OMSetBlendState(blend ? m_blend.Get() : nullptr, nullptr, 0xFFFFFFFF);
+        m_ctx->PSSetShader(ps, nullptr, 0);
+        m_ctx->PSSetShaderResources(0, 1, &srv);
         m_ctx->Draw(3, 0);
         ID3D11ShaderResourceView* nullSrv = nullptr;
         m_ctx->PSSetShaderResources(0, 1, &nullSrv);
-        ID3D11RenderTargetView* nullRtv = nullptr;
-        m_ctx->OMSetRenderTargets(1, &nullRtv, nullptr);
+    }
+
+    // The picture between the two steps of resizing a layer: as wide as it becomes, still as
+    // tall as it was. Float, so what the filter overshoots by isn't cut off between the steps.
+    // One per size in use (the game's eyes, and an overlay or two).
+    struct Between {
+        UINT width = 0, height = 0;
+        ComPtr<ID3D11Texture2D> tex;
+        ComPtr<ID3D11ShaderResourceView> srv;
+        ComPtr<ID3D11RenderTargetView> rtv;
+    };
+    Between* BetweenFor(UINT width, UINT height) {
+        for (auto& t : m_between)
+            if (t.width == width && t.height == height) return t.tex ? &t : nullptr;
+        if (m_between.size() >= 4) m_between.erase(m_between.begin());
+        Between t;
+        t.width = width;
+        t.height = height;
+        D3D11_TEXTURE2D_DESC td{};
+        td.Width = width;
+        td.Height = height;
+        td.MipLevels = td.ArraySize = 1;
+        td.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+        td.SampleDesc.Count = 1;
+        td.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+        if (FAILED(m_device->CreateTexture2D(&td, nullptr, &t.tex)) ||
+            FAILED(m_device->CreateShaderResourceView(t.tex.Get(), nullptr, &t.srv)) ||
+            FAILED(m_device->CreateRenderTargetView(t.tex.Get(), nullptr, &t.rtv))) {
+            // Without it the layer is drawn with one bilinear sample a pixel.
+            Log("Couldn't create the %ux%u picture for resizing a layer", width, height);
+            t.tex.Reset();
+        }
+        m_between.push_back(std::move(t));
+        return m_between.back().tex ? &m_between.back() : nullptr;
     }
 
     // Caller holds m_layerMutex.
@@ -1296,7 +1334,8 @@ class Hmd : public vr::ITrackedDeviceServerDriver, public vr::IVRDisplayComponen
     ComPtr<ID3D11Device1> m_device;
     ComPtr<ID3D11DeviceContext> m_ctx;
     ComPtr<ID3D11VertexShader> m_vs;
-    ComPtr<ID3D11PixelShader> m_ps;
+    ComPtr<ID3D11PixelShader> m_ps, m_psResize;
+    std::vector<Between> m_between;
     ComPtr<ID3D11SamplerState> m_sampler;
     std::map<vr::SharedTextureHandle_t, ComPtr<ID3D11Texture2D>> m_backbuffers;
     ComPtr<ID3D11Texture2D> m_slots[rcvr::kFrameSlots];

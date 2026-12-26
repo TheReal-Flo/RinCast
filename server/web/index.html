@@ -4,21 +4,26 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#09090f">
   <title>RinCast</title>
   <link rel="icon" href="/logo.svg" type="image/svg+xml">
+  <link rel="preload" href="/fonts/Inter-SemiBold.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="stylesheet" href="/app.css">
 </head>
 <body>
   <a class="skip" href="#app">Skip to content</a>
   <header class="top">
     <a class="brand" href="/">
-      <img src="/logo.svg" alt="" width="26" height="26">
+      <img src="/logo.svg" alt="" width="28" height="28">
       <span>RinCast</span>
     </a>
     <nav id="nav" aria-label="Main"></nav>
   </header>
   <main id="app" class="app" tabindex="-1"></main>
-  <footer class="foot" id="foot"><span>Free, open-source PC streaming for your headset.</span></footer>
+  <footer class="foot" id="foot">
+    <p>Free, open-source PC streaming for your headset.</p>
+    <p class="foot-links" id="footLinks"></p>
+  </footer>
   <dialog id="confirm" aria-labelledby="confirmTitle" aria-describedby="confirmText">
     <h2 id="confirmTitle"></h2>
     <p id="confirmText"></p>

@@ -1,0 +1,126 @@
+/* Shared by the landing page, the account site and the operator's legal pages.
+   The palette comes from the logo: deep space, the violet ring and the cyan arc. */
+
+@font-face { font-family: "Inter"; src: url("/fonts/Inter-Medium.ttf") format("truetype"); font-weight: 400 500; font-display: swap; }
+@font-face { font-family: "Inter"; src: url("/fonts/Inter-SemiBold.ttf") format("truetype"); font-weight: 600 700; font-display: swap; }
+
+:root {
+  --bg: #09090f;
+  --raised: #121119;
+  --raised-2: #1a1924;
+  --line: rgba(255, 255, 255, 0.09);
+  --line-strong: rgba(255, 255, 255, 0.16);
+  --edge: #6f6b84;          /* input borders: 3.6:1 on --bg */
+  --text: #f3f1fa;
+  --soft: #d3d0e0;
+  --muted: #a6a2ba;         /* 7.8:1 on --bg */
+  --accent: #ae9fff;
+  --accent-hover: #c3b8ff;
+  --accent-ink: #15102c;
+  --accent-wash: rgba(174, 159, 255, 0.14);
+  --cyan: #5bd6ff;
+  --ok: #5fe0a5;
+  --warn: #ffc56b;
+  --danger: #ff8f9b;
+  --danger-wash: rgba(255, 143, 155, 0.1);
+
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 18px;
+  --gutter: clamp(16px, 4.5vw, 48px);
+  --ease: cubic-bezier(.2, .7, .2, 1);
+  --mono: "Cascadia Mono", "Cascadia Code", ui-monospace, "SFMono-Regular", Consolas, monospace;
+
+  color-scheme: dark;
+  color: var(--text);
+  background: var(--bg);
+  font: 500 15px/1.55 "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; }
+body { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; background: var(--bg); }
+img, svg { display: block; max-width: 100%; }
+a { color: var(--accent); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+a:hover { color: var(--accent-hover); }
+:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; border-radius: 4px; }
+main:focus { outline: none; }
+::selection { background: rgba(174, 159, 255, 0.35); }
+
+.skip { position: absolute; left: 12px; top: -80px; z-index: 50; background: var(--raised-2); color: var(--text); padding: 8px 14px; border-radius: var(--r-sm); }
+.skip:focus { top: 12px; }
+
+/* ---- header ---- */
+.top {
+  position: sticky; top: 0; z-index: 20;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px;
+  padding: 12px var(--gutter); min-height: 64px;
+  background: var(--bg); border-bottom: 1px solid var(--line);
+  transition: background .25s, border-color .25s;
+}
+.brand { display: inline-flex; gap: 10px; align-items: center; color: var(--text); text-decoration: none; font-weight: 650; font-size: 17px; letter-spacing: -0.01em; margin-right: auto; }
+.brand:hover { color: var(--text); }
+.brand img { width: 28px; height: 28px; }
+.top nav { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+.top nav a, .top nav button {
+  position: relative; color: var(--soft); background: none; border: 0; font: inherit; font-size: 14.5px;
+  padding: 8px 12px; border-radius: var(--r-sm); text-decoration: none; cursor: pointer; min-height: 38px;
+  display: inline-flex; align-items: center; transition: color .15s, background .15s;
+}
+.top nav a:hover, .top nav button:hover { color: var(--text); background: rgba(255, 255, 255, 0.07); }
+.top nav a[aria-current="page"] { color: var(--text); }
+.top nav a[aria-current="page"]::after {
+  content: ""; position: absolute; left: 12px; right: 12px; bottom: -13px; height: 2px; border-radius: 2px; background: var(--accent);
+}
+
+/* ---- buttons ---- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px;
+  padding: 9px 18px; border-radius: var(--r-sm); border: 1px solid var(--line-strong);
+  background: rgba(255, 255, 255, 0.05); color: var(--text);
+  font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; white-space: nowrap;
+  transition: background .15s, border-color .15s, color .15s, transform .1s;
+}
+.btn:hover { background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.26); color: var(--text); }
+.btn:active:not([disabled]) { transform: translateY(1px); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.btn.danger { color: var(--danger); border-color: rgba(255, 143, 155, 0.5); background: none; }
+.btn.danger:hover { background: var(--danger-wash); border-color: var(--danger); }
+.btn.quiet { border-color: transparent; background: none; color: var(--muted); }
+.btn.quiet:hover { color: var(--text); background: rgba(255, 255, 255, 0.07); }
+.btn.small { min-height: 36px; padding: 6px 12px; font-size: 14px; }
+.btn.large { min-height: 52px; padding: 12px 24px; font-size: 16px; border-radius: 10px; }
+.btn[disabled] { opacity: .55; cursor: default; }
+.btn svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* A button waiting on the server shows it. */
+.btn.working { color: transparent !important; position: relative; }
+.btn.working::after {
+  content: ""; position: absolute; width: 18px; height: 18px; border-radius: 50%;
+  border: 2px solid var(--accent-ink); border-right-color: transparent; animation: spin .7s linear infinite;
+}
+.btn.working:not(.primary)::after { border-color: var(--text); border-right-color: transparent; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ---- footer ---- */
+.foot {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 10px 32px;
+  padding: 24px var(--gutter); border-top: 1px solid var(--line); color: var(--muted); font-size: 13.5px;
+}
+.foot p { margin: 0; max-width: 46em; }
+.foot a { color: var(--muted); }
+.foot a:hover { color: var(--text); }
+.foot-links { display: flex; flex-wrap: wrap; gap: 6px 20px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}
+@media (forced-colors: active) {
+  .btn { border: 1px solid ButtonText; }
+  .top nav a[aria-current="page"]::after { background: Highlight; }
+  :focus-visible { outline-color: Highlight; }
+}

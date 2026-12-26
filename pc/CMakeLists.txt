@@ -8,9 +8,22 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
-option(RINCAST_BUILD_OPENXR "Build RinCast XR and xr-smoke (local builds only, not in public releases)" OFF)
+option(RINCAST_BUILD_OPENXR "Build RinCast XR, the Oculus bridge and xr-smoke (needs scripts/fetch-deps.ps1 -Xr)" ON)
 
 get_filename_component(RC_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
+set(RC_DEPS "${RC_ROOT}/deps" CACHE PATH "The folder scripts/fetch-deps.ps1 fills")
+if(RINCAST_BUILD_OPENXR)
+  foreach(_dep oculus-sdk/LibOVR/Shim/OVR_CAPIShim.c gameinput/native/lib/x64/GameInput.lib detours/src/detours.cpp
+               openxr-sdk/CMakeLists.txt riftlift/runtime/windows-openxr/main.cpp
+               riftlift/runtime/Externals/microprofile/microprofile.h)
+    if(NOT EXISTS "${RC_DEPS}/${_dep}")
+      message(WARNING "${RC_DEPS}/${_dep} is missing, so RinCast XR and the Oculus bridge are left out. "
+                      "Run scripts/fetch-deps.ps1 -Xr, or pass -DRINCAST_BUILD_OPENXR=OFF.")
+      set(RINCAST_BUILD_OPENXR OFF)
+      break()
+    endif()
+  endforeach()
+endif()
 
 # VERSION is the single source of the version; streamer/src/version.h is stamped from it.
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${RC_ROOT}/VERSION")
@@ -46,10 +59,9 @@ add_subdirectory(streamer)
 if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/driver-openvr/CMakeLists.txt)
   add_subdirectory(driver-openvr)
 endif()
-if(RINCAST_BUILD_OPENXR AND EXISTS ${CMAKE_CURRENT_LIST_DIR}/runtime-openxr/CMakeLists.txt)
+if(RINCAST_BUILD_OPENXR)
   add_subdirectory(runtime-openxr)
-elseif(RINCAST_BUILD_OPENXR)
-  message(WARNING "RINCAST_BUILD_OPENXR is ON but pc/runtime-openxr is missing; skipping RinCast XR.")
+  add_subdirectory(runtime-oculus)
 endif()
 
 # RinCast's setup and uninstaller; scripts/build-all.ps1 packs the release files into it.
@@ -95,6 +107,15 @@ target_include_directories(encode-bench PRIVATE common ../third_party)
 target_compile_definitions(encode-bench PRIVATE UNICODE _UNICODE)
 target_link_libraries(encode-bench PRIVATE rincast-core)
 
+# Developer tool: how much of a game's detail reaches the headset's display (needs ffmpeg).
+add_executable(clarity-bench ../tools/clarity-bench/main.cpp
+  streamer/src/encode/color_convert.cpp streamer/src/encode/encoder.cpp streamer/src/encode/nvenc_encoder.cpp
+  streamer/src/encode/amf_encoder.cpp streamer/src/encode/mf_encoder.cpp streamer/src/stream/foveator.cpp
+  streamer/src/gpu.cpp streamer/src/util.cpp streamer/src/util_common.cpp)
+target_include_directories(clarity-bench PRIVATE common ../third_party)
+target_compile_definitions(clarity-bench PRIVATE UNICODE _UNICODE)
+target_link_libraries(clarity-bench PRIVATE rincast-core)
+
 # Developer tool: lists the virtual audio devices and how each setting resolves.
 add_executable(audio-check ../tools/audio-check/main.cpp streamer/src/audio/audio.cpp streamer/src/util.cpp streamer/src/util_common.cpp)
 target_include_directories(audio-check PRIVATE common streamer/src ../third_party)
@@ -105,6 +126,12 @@ target_link_libraries(audio-check PRIVATE rincast-core avrt ole32)
 if(RINCAST_BUILD_OPENXR AND EXISTS ${CMAKE_CURRENT_LIST_DIR}/../tools/xr-smoke/main.cpp)
   add_executable(xr-smoke ../tools/xr-smoke/main.cpp)
   target_include_directories(xr-smoke PRIVATE ../third_party/openxr)
+endif()
+
+# Developer tool: minimal Oculus PC SDK app, for testing the Oculus bridge without a game.
+if(RINCAST_BUILD_OPENXR)
+  add_executable(oculus-smoke ../tools/oculus-smoke/main.cpp ${RC_DEPS}/oculus-sdk/LibOVR/Shim/OVR_CAPIShim.c)
+  target_include_directories(oculus-smoke PRIVATE ${RC_DEPS}/oculus-sdk/LibOVR/Include)
 endif()
 
 # Installs/removes the RinCast Virtual Audio device (the driver itself is

@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#09090f">
   <title>RinCast: your PC, in your headset</title>
   <meta name="description" content="Stream every monitor and your PC VR games from a Windows PC to a Meta Quest 3 or PICO 4. Free and open source.">
   <link rel="icon" href="/logo.svg" type="image/svg+xml">
@@ -13,13 +14,14 @@
 <body>
   <a class="skip" href="#content">Skip to content</a>
 
-  <header class="bar">
-    <a class="brand" href="/"><img src="/logo.svg" alt="" width="26" height="26"><span>RinCast</span></a>
+  <header class="top float" id="top">
+    <a class="brand" href="/"><img src="/logo.svg" alt="" width="28" height="28"><span>RinCast</span></a>
     <nav aria-label="Main">
+      <a href="#how">How it works</a>
       <a href="#download">Download</a>
       <a href="#faq">FAQ</a>
       <a href="#" id="navSource" hidden>Source code</a>
-      <a href="/login" id="navAccount">Sign in</a>
+      <a href="/login" id="navAccount" class="nav-account">Sign in</a>
     </nav>
   </header>
 
@@ -27,16 +29,17 @@
     <section class="hero">
       <div class="sky" aria-hidden="true"></div>
       <div class="hero-text">
-        <h1>Your PC, in your headset.</h1>
+        <h1>Your PC, in&nbsp;your&nbsp;headset.</h1>
         <p>Stream every monitor and your PC VR games to a Meta Quest 3 or PICO 4, at home or from anywhere. Free and open source.</p>
         <div class="cta">
-          <a class="btn primary" href="#download" data-download>Download for Windows</a>
-          <a class="btn" href="#open">Why it's free</a>
+          <a class="btn primary large" href="#download" data-download>Download for Windows</a>
+          <a class="btn large" href="#how">See how it works</a>
         </div>
       </div>
 
-      <!-- An illustration of the product: three monitors around you, the dock and the laser pointer. -->
-      <div class="stage" id="stage" role="img" aria-label="Illustration: three PC monitors curved around the viewer in a starry space, with a dock below them and a laser pointer from the controller.">
+      <!-- The product itself: your monitors appear around you as the PC connects, and the
+           controller's pointer works them. Moving the mouse turns your head a little. -->
+      <div class="stage" id="stage" role="img" aria-label="Illustration: three PC monitors curved around the viewer in a starry space, with a dock below them and a laser pointer from the controller clicking a game in the middle screen.">
         <div class="world" id="world" aria-hidden="true">
           <div class="screen left">
             <div class="titlebar"><i></i><i></i><i></i></div>
@@ -46,16 +49,17 @@
               <b class="w50"></b><u class="w90"></u><u class="w75"></u>
             </div>
           </div>
-          <div class="screen center">
+          <div class="screen center" id="centerScreen">
             <div class="titlebar"><i></i><i></i><i></i></div>
             <div class="library">
               <div class="side"><u class="w80"></u><u class="w60"></u><u class="w70"></u><u class="w50"></u><u class="w75"></u></div>
-              <div class="tiles">
+              <div class="tiles" id="tiles">
                 <span class="tile a"></span><span class="tile b"></span><span class="tile c"></span><span class="tile d"></span>
                 <span class="tile c"></span><span class="tile a"></span><span class="tile d"></span><span class="tile b"></span>
               </div>
             </div>
-            <span class="cursor"></span>
+            <span class="cursor" id="cursor"></span>
+            <span class="ripple" id="ripple"></span>
           </div>
           <div class="screen right">
             <div class="titlebar"><i></i><i></i><i></i></div>
@@ -64,82 +68,126 @@
               <div class="type"></div>
             </div>
           </div>
+          <div class="laser" id="laser"></div>
           <div class="dock">
-            <div class="dock-pc"><strong>Studio PC</strong><small>Connected</small></div>
+            <div class="dock-pc"><strong>Studio PC</strong><small><span class="connecting">Connecting…</span><span class="connected">Connected</span></small></div>
             <span class="on"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/></svg>Screens</span>
             <span><svg viewBox="0 0 24 24"><path d="M7 7h10a5 5 0 014.9 6l-.5 2.6A2.6 2.6 0 0116.9 17L15 15H9l-1.9 2a2.6 2.6 0 01-4.5-1.4L2.1 13A5 5 0 017 7z"/></svg>Games</span>
-            <span><svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="11" rx="2"/><path d="M7 11h.5M11 11h.5M15 11h.5M8 14.500h8"/></svg>Keyboard</span>
+            <span><svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="11" rx="2"/><path d="M7 11h.5M11 11h.5M15 11h.5M8 14.5h8"/></svg>Keyboard</span>
             <span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3"/></svg>Recenter</span>
           </div>
-          <div class="laser"></div>
         </div>
       </div>
     </section>
 
-    <section class="row" id="desktop">
+    <section class="how" id="how" aria-labelledby="howTitle">
+      <h2 id="howTitle">How it works</h2>
+      <ol class="steps">
+        <li>
+          <span class="n" aria-hidden="true">1</span>
+          <h3>Install the streamer on your PC</h3>
+          <p>RinCast Streamer runs on Windows 10 and 11 with NVIDIA, AMD or Intel graphics.</p>
+        </li>
+        <li>
+          <span class="n" aria-hidden="true">2</span>
+          <h3>Put RinCast on your headset</h3>
+          <p>Install the app on a Quest 3 or PICO 4 with SideQuest or adb.</p>
+        </li>
+        <li>
+          <span class="n" aria-hidden="true">3</span>
+          <h3>Open it and pick your PC</h3>
+          <p>On your own network your PC shows up by itself. From anywhere else, sign in on both.</p>
+        </li>
+      </ol>
+    </section>
+
+    <section class="feature" id="desktop">
       <div class="copy">
         <h2>All your monitors, as big as you like.</h2>
         <p>Each monitor is its own window in the air. Curve them, move them, make one as wide as a cinema screen. Point with the controller to use the mouse, and bring up a keyboard when you need one.</p>
-        <ul>
+        <ul class="ticks">
           <li>Text stays sharp enough to work in</li>
           <li>Wakes a sleeping display when you connect</li>
           <li>Hands work too: pinch to click, pinch and move to scroll</li>
         </ul>
       </div>
-      <div class="art keyboard" aria-hidden="true">
-        <div class="kb-echo">Keys go to the window in focus on your PC</div>
+      <div class="art keyboard" id="keyboard" aria-hidden="true">
+        <div class="kb-echo"><span id="typed"></span><span class="caret"></span><span class="kb-hint" id="kbHint">Keys go to the window in focus on your PC</span></div>
         <div class="kb-row"><i>q</i><i>w</i><i>e</i><i>r</i><i>t</i><i>y</i><i>u</i><i>i</i><i>o</i><i>p</i></div>
         <div class="kb-row inset"><i>a</i><i>s</i><i>d</i><i>f</i><i>g</i><i>h</i><i>j</i><i>k</i><i>l</i></div>
         <div class="kb-row inset2"><i class="wide">Shift</i><i>z</i><i>x</i><i>c</i><i>v</i><i>b</i><i>n</i><i>m</i></div>
-        <div class="kb-row"><i>Esc</i><i>Ctrl</i><i>Alt</i><i>Win</i><i class="space"></i><i>Tab</i></div>
+        <div class="kb-row"><i>Esc</i><i>Ctrl</i><i>Alt</i><i>Win</i><i class="space" data-key=" "></i><i>Tab</i></div>
       </div>
     </section>
 
-    <section class="row flip" id="games">
+    <section class="feature flip" id="games">
       <div class="copy">
         <h2>Pick a game. Jump straight in.</h2>
         <p>Your installed VR games appear in the headset with their artwork. Choose one and RinCast starts SteamVR and the game on your PC, while hyperspace plays around you until the first frame arrives.</p>
-        <ul>
-          <li>H.264, HEVC and AV1 on NVIDIA, AMD and Intel graphics</li>
-          <li>72, 80, 90 and 120 Hz, as far as your headset goes</li>
-          <li>PC sound in the headset, your voice in the game</li>
-        </ul>
+        <dl class="specs">
+          <div><dt>Video</dt><dd>H.264, HEVC and AV1 on NVIDIA, AMD and Intel graphics</dd></div>
+          <div><dt>Refresh rate</dt><dd>72, 80, 90 and 120 Hz, as far as your headset goes</dd></div>
+          <div><dt>Sound</dt><dd>PC sound in the headset, your voice in the game</dd></div>
+        </dl>
       </div>
       <figure class="art warp">
         <img src="/img/hyperspace.jpg" width="1000" height="800" loading="lazy" alt="Light streaks and a glowing ring rushing past in a starry space: the hyperspace effect RinCast plays while a game starts.">
       </figure>
     </section>
 
-    <section class="row" id="anywhere">
+    <section class="feature" id="anywhere">
       <div class="copy">
         <h2>Away from home? Your PC comes along.</h2>
         <p>Sign in on both devices and your PC appears in the headset wherever you are. The account server only introduces them. Then the video goes straight from your PC to your headset, encrypted, and never through anyone else's computer.</p>
-        <ul>
+        <ul class="ticks">
           <li>Adapts to slow connections and recovers on its own</li>
           <li>A PC only accepts headsets you've allowed on that PC</li>
           <li>No account needed on your own network</li>
         </ul>
       </div>
-      <div class="art route" aria-hidden="true">
-        <div class="end pc">
-          <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/></svg>
-          <b>Your PC</b><small>At home</small>
-        </div>
-        <div class="link"><span class="pulse"></span><em>Video, directly and encrypted</em></div>
-        <div class="end hs">
-          <svg viewBox="0 0 24 24"><path d="M3 9a3 3 0 013-3h12a3 3 0 013 3v5a3 3 0 01-3 3h-3l-2-3h-2l-2 3H6a3 3 0 01-3-3z"/></svg>
-          <b>Your headset</b><small>Anywhere</small>
-        </div>
-        <div class="intro"><span>The account server only says hello</span></div>
+      <div class="art route" id="route" role="img" aria-label="Diagram: the account server introduces your PC and your headset, then the video goes directly between them, encrypted.">
+        <svg viewBox="0 0 560 330" aria-hidden="true">
+          <defs>
+            <linearGradient id="direct" x1="0" x2="1"><stop offset="0" stop-color="#ae9fff"/><stop offset="1" stop-color="#5bd6ff"/></linearGradient>
+          </defs>
+          <path class="hello a" d="M110 218 L280 92"/>
+          <path class="hello b" d="M450 218 L280 92"/>
+          <path class="direct-track" d="M128 250 H432"/>
+          <path class="direct" d="M128 250 H432"/>
+          <circle class="packet p1" r="4.5" cx="128" cy="250"/>
+          <circle class="packet p2" r="4.5" cx="128" cy="250"/>
+          <circle class="packet p3" r="4.5" cx="128" cy="250"/>
+
+          <g class="node server" transform="translate(280 62)">
+            <rect x="-30" y="-26" width="60" height="52" rx="12"/>
+            <path class="ico" d="M-13-10h26M-13 0h26M-13 10h26"/>
+          </g>
+          <g class="node" transform="translate(90 250)">
+            <rect x="-38" y="-38" width="76" height="76" rx="16"/>
+            <g class="ico" transform="translate(-14 -14) scale(1.17)"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/></g>
+          </g>
+          <g class="node" transform="translate(470 250)">
+            <rect x="-38" y="-38" width="76" height="76" rx="16"/>
+            <g class="ico" transform="translate(-14 -14) scale(1.17)"><path d="M3 9.5A3.5 3.5 0 016.5 6h11A3.5 3.5 0 0121 9.5v4a3.5 3.5 0 01-3.5 3.5h-2.7l-1.9-2.6h-1.8L9.2 17H6.5A3.5 3.5 0 013 13.5z"/></g>
+          </g>
+
+          <text class="label strong" x="280" y="18">Account server</text>
+          <text class="label hello-label" x="280" y="132">Only says hello</text>
+          <text class="label strong" x="90" y="316">Your PC</text>
+          <text class="label strong" x="470" y="316">Your headset</text>
+          <text class="label direct-label" x="280" y="282">Video, directly and encrypted</text>
+        </svg>
       </div>
     </section>
 
-    <section class="open" id="open">
-      <h2>If you don't like something, change it.</h2>
-      <p class="lede">RinCast is MIT licensed, with no subscription, no ads and nothing held back. The streamer, the headset app and the account server are all in one repository, and you can run your own server.</p>
-      <p class="source-link" id="openSource" hidden><a class="btn" href="#">Read the code on GitHub</a></p>
-      <div class="split">
-        <div class="term" role="img" aria-label="Terminal showing the commands that build RinCast from source.">
+    <section class="open" id="open" aria-labelledby="openTitle">
+      <div class="open-head">
+        <div>
+          <h2 id="openTitle">If you don't like something, change it.</h2>
+          <p class="lede">RinCast is MIT licensed, with no subscription, no ads and nothing held back. The streamer, the headset app and the account server are all in one repository, and you can run your own server.</p>
+          <p class="source-link" id="openSource" hidden><a class="btn" href="#">Read the code on GitHub</a></p>
+        </div>
+        <div class="term" role="img" aria-label="Terminal showing the commands that build RinCast from source and start your own account server.">
           <div class="term-bar" aria-hidden="true"><i></i><i></i><i></i></div>
 <pre aria-hidden="true"><span class="p">&gt;</span> scripts\build-all.ps1
 <span class="d">  Builds the PC side, the headset app and the server</span>
@@ -148,19 +196,19 @@
 <span class="p">&gt;</span> go run . -public-url https://your.server
 <span class="d">  Your own account server is running</span></pre>
         </div>
-        <ul class="plain">
-          <li><b>Change the app.</b> Native C++ on both ends, with no engine in the way.</li>
-          <li><b>Run your own server.</b> One small Go program. It never carries your video.</li>
-          <li><b>Keep your data.</b> Download it or delete your account at any time.</li>
-        </ul>
       </div>
+      <ul class="points">
+        <li><h3>Change the app</h3><p>Native C++ on both ends, with no engine in the way.</p></li>
+        <li><h3>Run your own server</h3><p>One small Go program. It never carries your video.</p></li>
+        <li><h3>Keep your data</h3><p>Download it or delete your account at any time.</p></li>
+      </ul>
     </section>
 
-    <section class="get" id="download">
-      <h2>Download</h2>
-      <p class="not-yet" id="notYet">The first public release is on its way. Everything below applies when it's out.</p>
+    <section class="get" id="download" aria-labelledby="getTitle">
+      <h2 id="getTitle">Download</h2>
       <div class="get-grid">
-        <div>
+        <div class="get-col">
+          <svg class="get-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/></svg>
           <h3>On your PC</h3>
           <p><a class="btn primary" href="#download" data-download>RinCast Streamer for Windows</a></p>
           <ul>
@@ -170,7 +218,8 @@
             <li>Ethernet works best</li>
           </ul>
         </div>
-        <div>
+        <div class="get-col">
+          <svg class="get-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9.5A3.5 3.5 0 016.5 6h11A3.5 3.5 0 0121 9.5v4a3.5 3.5 0 01-3.5 3.5h-2.7l-1.9-2.6h-1.8L9.2 17H6.5A3.5 3.5 0 013 13.5z"/></svg>
           <h3>On your headset</h3>
           <p><a class="btn" href="#download" data-download>RinCast for Quest and PICO</a></p>
           <ul>
@@ -182,49 +231,52 @@
       </div>
     </section>
 
-    <section class="faq" id="faq">
-      <h2>Questions</h2>
-      <details>
-        <summary>Is it really free?</summary>
-        <p>Yes. There's no paid version, and the code is MIT licensed, so anyone can use, change and share it.</p>
-      </details>
-      <details>
-        <summary>Do I need an account?</summary>
-        <p>Not on your own network: open RinCast on the Quest and your PC shows up. You only need one to connect from other networks.</p>
-      </details>
-      <details>
-        <summary>Does my video go through your server?</summary>
-        <p>Never. The server introduces your headset and PC, and they then connect directly, using IPv6, hole punching or a router port mapping. If no direct path exists, the connection fails and tells you why. It doesn't fall back to a relay.</p>
-      </details>
-      <details>
-        <summary>Which games work?</summary>
-        <p>Anything that runs in SteamVR. Your installed Steam VR games are listed in the headset, and you can also start games from your PC.</p>
-      </details>
-      <details>
-        <summary>Which headsets work?</summary>
-        <p>Meta Quest 3 is the one RinCast is built and tested for. The same app runs on PICO 4 and PICO 4 Ultra, with PICO Motion Trackers, but it hasn't been tested on a PICO yet.</p>
-      </details>
-      <details>
-        <summary>How do I get the microphone working in apps?</summary>
-        <p>RinCast uses Steam's streaming audio devices. Turn on Remote Play in Steam to add them, then choose Steam Streaming Microphone as the input in your app.</p>
-      </details>
-      <details>
-        <summary>My headset can't find my PC. What now?</summary>
-        <p>Check that RinCast Streamer is running, that both are on the same network (guest Wi-Fi keeps them apart), and that Windows' firewall allows it on private networks. If your network blocks discovery, enter the PC's address in the headset.</p>
-      </details>
-      <details>
-        <summary>Does it work on Linux or a Mac?</summary>
-        <p>Not yet. The streamer is Windows only for now. A Linux version is planned.</p>
-      </details>
-      <details>
-        <summary>How does it compare with Virtual Desktop?</summary>
-        <p>Virtual Desktop is a polished paid app that supports more headsets and has years of testing behind it. RinCast is new: some of its features, such as frame generation, body tracking and eye and face tracking forwarding, are built but not yet tested on a headset. RinCast is free and open source, and it can use your own server. If you want the most complete option today, Virtual Desktop is worth a look.</p>
-      </details>
+    <section class="faq" id="faq" aria-labelledby="faqTitle">
+      <h2 id="faqTitle">Questions</h2>
+      <div class="faq-list">
+        <details>
+          <summary>Is it really free?</summary>
+          <p>Yes. There's no paid version, and the code is MIT licensed, so anyone can use, change and share it.</p>
+        </details>
+        <details>
+          <summary>Do I need an account?</summary>
+          <p>Not on your own network: open RinCast on the Quest and your PC shows up. You only need one to connect from other networks.</p>
+        </details>
+        <details>
+          <summary>Does my video go through your server?</summary>
+          <p>Never. The server introduces your headset and PC, and they then connect directly, using IPv6, hole punching or a router port mapping. If no direct path exists, the connection fails and tells you why. It doesn't fall back to a relay.</p>
+        </details>
+        <details>
+          <summary>Which games work?</summary>
+          <p>Anything that runs in SteamVR. Your installed Steam VR games are listed in the headset, and you can also start games from your PC.</p>
+        </details>
+        <details>
+          <summary>Which headsets work?</summary>
+          <p>Meta Quest 3 is the one RinCast is built and tested for. The same app runs on PICO 4 and PICO 4 Ultra, with PICO Motion Trackers, but it hasn't been tested on a PICO yet.</p>
+        </details>
+        <details>
+          <summary>How do I get the microphone working in apps?</summary>
+          <p>RinCast uses Steam's streaming audio devices. Turn on Remote Play in Steam to add them, then choose Steam Streaming Microphone as the input in your app.</p>
+        </details>
+        <details>
+          <summary>My headset can't find my PC. What now?</summary>
+          <p>Check that RinCast Streamer is running, that both are on the same network (guest Wi-Fi keeps them apart), and that Windows' firewall allows it on private networks. If your network blocks discovery, enter the PC's address in the headset.</p>
+        </details>
+        <details>
+          <summary>Does it work on Linux or a Mac?</summary>
+          <p>Not yet. The streamer is Windows only for now. A Linux version is planned.</p>
+        </details>
+        <details>
+          <summary>How does it compare with Virtual Desktop?</summary>
+          <p>Virtual Desktop is a polished paid app that supports more headsets and has years of testing behind it. RinCast is new: some of its features, such as frame generation, body tracking and eye and face tracking forwarding, are built but not yet tested on a headset. RinCast is free and open source, and it can use your own server. If you want the most complete option today, Virtual Desktop is worth a look.</p>
+        </details>
+      </div>
     </section>
 
     <section class="last">
+      <div class="sky low" aria-hidden="true"></div>
       <h2>Take your desk with you.</h2>
-      <a class="btn primary" href="#download" data-download>Download for Windows</a>
+      <a class="btn primary large" href="#download" data-download>Download for Windows</a>
     </section>
   </main>
 

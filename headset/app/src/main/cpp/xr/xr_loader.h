@@ -20,6 +20,12 @@
 #define XR_USE_GRAPHICS_API_OPENGL
 #endif
 #define XR_USE_GRAPHICS_API_OPENGL_ES
+// Vulkan as well (gfx/vk), wherever the Vulkan headers are there to build with: the headset
+// builds have them, a test built on a PC may not.
+#if __has_include(<vulkan/vulkan.h>)
+#include <vulkan/vulkan.h>
+#define XR_USE_GRAPHICS_API_VULKAN
+#endif
 #define XR_USE_TIMESPEC
 #include <EGL/egl.h>
 #ifdef __ANDROID__

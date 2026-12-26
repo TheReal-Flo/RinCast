@@ -92,7 +92,11 @@ class NvencEncoder final : public VideoEncoder {
             return false;
         }
         const GUID codec = CodecGuid(config.codec);
-        const GUID preset = config.desktop ? NV_ENC_PRESET_P4_GUID : NV_ENC_PRESET_P1_GUID;
+        static const GUID kPresets[] = {NV_ENC_PRESET_P1_GUID, NV_ENC_PRESET_P2_GUID, NV_ENC_PRESET_P3_GUID, NV_ENC_PRESET_P4_GUID,
+                                        NV_ENC_PRESET_P5_GUID, NV_ENC_PRESET_P6_GUID, NV_ENC_PRESET_P7_GUID};
+        const GUID preset = config.preset >= 1 && config.preset <= 7 ? kPresets[config.preset - 1]
+                            : config.desktop                         ? NV_ENC_PRESET_P4_GUID
+                                                                     : NV_ENC_PRESET_P1_GUID;
         const NV_ENC_TUNING_INFO tuning =
             config.desktop ? NV_ENC_TUNING_INFO_LOW_LATENCY : NV_ENC_TUNING_INFO_ULTRA_LOW_LATENCY;
 
@@ -110,7 +114,11 @@ class NvencEncoder final : public VideoEncoder {
         auto& rc = m_encodeConfig.rcParams;
         rc.rateControlMode = NV_ENC_PARAMS_RC_CBR;
         // The first pass at quarter resolution: most of the benefit for a fraction of the time.
-        rc.multiPass = config.twoPass ? NV_ENC_TWO_PASS_QUARTER_RESOLUTION : NV_ENC_MULTI_PASS_DISABLED;
+        // In VR it moves bits from quiet parts of the picture to the busy ones (HEVC, moving foliage:
+        // 1.2 dB in the middle at the same size), as long as SpendBudget keeps it from using less
+        // than it may. AV1 gains nothing from it.
+        const bool twoPass = config.twoPass && !config.fast && (config.desktop || config.codec != rc::VideoCodec::AV1);
+        rc.multiPass = twoPass ? NV_ENC_TWO_PASS_QUARTER_RESOLUTION : NV_ENC_MULTI_PASS_DISABLED;
         ApplyBitrate(config.bitrateKbps);
         rc.zeroReorderDelay = 1;
         rc.enableAQ = config.adaptiveQuant ? 1 : 0;  // strength 0: the driver picks it
@@ -213,7 +221,7 @@ class NvencEncoder final : public VideoEncoder {
             m_encodeConfig.rcParams.qpMapMode = NV_ENC_QP_MAP_DISABLED;
             st = api.nvEncInitializeEncoder(m_encoder, &m_init);
         }
-        if (st != NV_ENC_SUCCESS && config.twoPass) {
+        if (st != NV_ENC_SUCCESS && twoPass) {
             RC_LOGW("NVENC: initialize with two passes failed (%d): %s; retrying with one", int(st),
                     api.nvEncGetLastErrorString(m_encoder));
             api.nvEncDestroyEncoder(m_encoder);
@@ -282,6 +290,7 @@ class NvencEncoder final : public VideoEncoder {
                 // nothing to reference) resets what older frames can be recovered from.
                 if (out.keyframe) m_lastIntraTs = ts;
                 api.nvEncUnlockBitstream(m_encoder, m_bitstream);
+                if (!out.keyframe) SpendBudget(out.data.size());
             } else {
                 ok = false;
             }
@@ -295,16 +304,10 @@ class NvencEncoder final : public VideoEncoder {
     void SetBitrate(uint32_t kbps) override {
         if (!m_encoder || kbps == m_config.bitrateKbps) return;
         m_config.bitrateKbps = kbps;
-        ApplyBitrate(kbps);
-        NV_ENC_RECONFIGURE_PARAMS re{};
-        re.version = NV_ENC_RECONFIGURE_PARAMS_VER;
-        re.reInitEncodeParams = m_init;
-        re.reInitEncodeParams.encodeConfig = &m_encodeConfig;
-        re.resetEncoder = 0;
-        re.forceIDR = 0;
-        if (NvencLib::Get().api.nvEncReconfigureEncoder(m_encoder, &re) != NV_ENC_SUCCESS)
-            RC_LOGW("NVENC: bitrate reconfigure failed");
+        Reconfigure();
     }
+
+    bool CanGoFaster() const override { return SpendsBudget(); }
 
     bool InvalidateAfter(uint64_t timestamp) override {
         if (!m_encoder || !m_canInvalidate || m_frameCount == 0) return false;
@@ -317,30 +320,43 @@ class NvencEncoder final : public VideoEncoder {
         return true;
     }
 
-    void SetFoveation(const float fovTan[2][4]) override {
-        if (!m_foveated || std::memcmp(fovTan, m_fov, sizeof(m_fov)) == 0) return;
+    void SetFoveation(const float fovTan[2][4], const FoveaLayout& layout) override {
+        if (!m_foveated || (!m_qpMap.empty() && layout == m_layout && std::memcmp(fovTan, m_fov, sizeof(m_fov)) == 0)) return;
         std::memcpy(m_fov, fovTan, sizeof(m_fov));
-        // QP offset per block from the angle to the eye's optical axis: full quality
-        // within ~25 degrees (the sharp part of the lens), ramping to +kMaxDelta (about
-        // half the bits; AV1 counts in finer quantizer steps) at 50 degrees and beyond.
-        // Rate control keeps the frame size, so the bits saved at the edges sharpen the
-        // centre instead.
-        const int maxDelta = m_config.codec == rc::VideoCodec::AV1 ? 24 : 6;
+        m_layout = layout;
+        // QP offset per block from the angle to the eye's optical axis (or to where the eye
+        // looks, when the frame is squeezed around that): full quality within 15 degrees,
+        // ramping to maxDelta (well over half the bits saved; AV1 counts in finer quantizer
+        // steps) at 45 degrees and beyond. Rate control keeps the frame size, so the bits saved
+        // at the edges sharpen the centre instead. Measured on moving foliage against the ramp
+        // from 25 to 50 degrees up to 6 (AV1: 24) it was: 1.0 to 1.2 dB more in the middle of
+        // the view for 0.5 dB less at 45 degrees.
+        const int maxDelta = m_config.codec == rc::VideoCodec::AV1 ? 32 : 8;
         const uint32_t bw = (m_config.width + m_blockSize - 1) / m_blockSize;
         const uint32_t bh = (m_config.height + m_blockSize - 1) / m_blockSize;
         const float eyeW = m_config.width / 2.f;
+        float axis[2][2] = {};  // per eye the tangents angles are counted from
+        if (layout.size > 0 && layout.gaze) {
+            for (int eye = 0; eye < 2; eye++) {
+                const float* f = fovTan[eye];
+                axis[eye][0] = -f[0] + (layout.start[eye][0] + layout.size / 2) * (f[0] + f[1]);
+                axis[eye][1] = f[2] - (layout.start[eye][1] + layout.size / 2) * (f[2] + f[3]);
+            }
+        }
         m_qpMap.assign(size_t(bw) * bh, 0);
         for (uint32_t by = 0; by < bh; by++) {
             for (uint32_t bx = 0; bx < bw; bx++) {
                 const float x = (bx + 0.5f) * m_blockSize, y = (by + 0.5f) * m_blockSize;
                 const int eye = x < eyeW ? 0 : 1;
                 const float* f = fovTan[eye];
-                const float u = std::clamp((x - eye * eyeW) / eyeW, 0.f, 1.f);
-                const float v = std::clamp(y / float(m_config.height), 0.f, 1.f);
+                const float u = layout.Full(std::clamp((x - eye * eyeW) / eyeW, 0.f, 1.f), eye, 0);
+                const float v = layout.Full(std::clamp(y / float(m_config.height), 0.f, 1.f), eye, 1);
                 const float tx = -f[0] + u * (f[0] + f[1]);
                 const float ty = f[2] - v * (f[2] + f[3]);
-                const float deg = std::atan(std::sqrt(tx * tx + ty * ty)) * 57.2958f;
-                const float t = std::clamp((deg - 25.f) / 25.f, 0.f, 1.f);
+                const float ax = axis[eye][0], ay = axis[eye][1];
+                const float cosine = (tx * ax + ty * ay + 1) / std::sqrt((tx * tx + ty * ty + 1) * (ax * ax + ay * ay + 1));
+                const float deg = std::acos(std::min(cosine, 1.f)) * 57.2958f;
+                const float t = std::clamp((deg - 15.f) / 30.f, 0.f, 1.f);
                 m_qpMap[size_t(by) * bw + bx] = int8_t(std::lround(t * t * (3 - 2 * t) * maxDelta));
             }
         }
@@ -349,7 +365,37 @@ class NvencEncoder final : public VideoEncoder {
    private:
     static constexpr uint32_t kDpbFrames = 8;
 
+    bool SpendsBudget() const {
+        return !m_config.desktop && m_encodeConfig.rcParams.multiPass != NV_ENC_MULTI_PASS_DISABLED;
+    }
+
+    // Two passes stop well short of the bitrate asked for (by a third and more in VR, more still
+    // with the lens-based budget), which would cost more than they gain. So ask for more until
+    // what comes out is what was meant, or for less when it's too much. At most 1.6 times: a
+    // sudden change of the picture is encoded with what was asked for last.
+    void SpendBudget(size_t bytes) {
+        if (!SpendsBudget()) return;
+        const double share = double(bytes) * 8 * m_config.fps / (double(m_config.bitrateKbps) * 1000);
+        m_spent = m_spent > 0 ? 0.7 * m_spent + 0.3 * share : share;
+        m_ask = std::clamp(m_ask * std::pow(1 / std::max(m_spent, 0.01), 0.25), 0.4, 1.6);
+        if (std::fabs(m_ask / m_askApplied - 1) > 0.01) Reconfigure();
+    }
+
+    void Reconfigure() {
+        ApplyBitrate(m_config.bitrateKbps);
+        NV_ENC_RECONFIGURE_PARAMS re{};
+        re.version = NV_ENC_RECONFIGURE_PARAMS_VER;
+        re.reInitEncodeParams = m_init;
+        re.reInitEncodeParams.encodeConfig = &m_encodeConfig;
+        re.resetEncoder = 0;
+        re.forceIDR = 0;
+        if (NvencLib::Get().api.nvEncReconfigureEncoder(m_encoder, &re) != NV_ENC_SUCCESS)
+            RC_LOGW("NVENC: bitrate reconfigure failed");
+    }
+
     void ApplyBitrate(uint32_t kbps) {
+        m_askApplied = m_ask;
+        kbps = uint32_t(kbps * m_ask);
         auto& rc = m_encodeConfig.rcParams;
         rc.averageBitRate = kbps * 1000;
         rc.maxBitRate = kbps * 1000;
@@ -419,6 +465,9 @@ class NvencEncoder final : public VideoEncoder {
     bool m_foveated = false;
     uint32_t m_blockSize = 32;
     float m_fov[2][4] = {};
+    FoveaLayout m_layout;
+    // SpendBudget: how much is asked for against the bitrate, and what comes out against it.
+    double m_ask = 1, m_askApplied = 1, m_spent = 0;
     std::vector<int8_t> m_qpMap;
 };
 

@@ -506,7 +506,9 @@ void ClientSession::HandleMessage(const json& m) {
         const bool ok = App::Get().Games().Launch(id);
         SendControl({{"type", rc::msg::kNotice}, {"level", ok ? "info" : "error"},
                      {"text", ok ? "Launching game…" : "Could not launch the game"}});
-        if (ok && !(m_vr && m_vr->Running())) NotifyVrState("launching", "steamvr", "");  // see LaunchSteamVr
+        // See LaunchSteamVr. An Oculus game on RinCast XR starts no SteamVR to wait for.
+        const bool direct = id.rfind("oculus.", 0) == 0 && openxr::IsRinCastActive();
+        if (ok && !(m_vr && m_vr->Running())) NotifyVrState("launching", direct ? "openxr" : "steamvr", "");
         return;
     }
     if (type == "screenshot.begin") {
@@ -647,6 +649,7 @@ void ClientSession::ApplyClientInfo(const json& m) {
         m_caps.hevc10 = d.value("hevc10", false);
         m_caps.av1 = d.value("av1", false);
         m_caps.av110 = d.value("av110", false);
+        m_caps.fecInterleave = d.value("fecInterleave", false);
         m_caps.maxDecodeWidth = d.value("maxWidth", 4096u);
         m_caps.maxDecodeHeight = d.value("maxHeight", 4096u);
     }
@@ -670,15 +673,21 @@ void ClientSession::ApplyClientInfo(const json& m) {
     }
 }
 
+bool ClientSession::TenBit(const ClientCaps& dec, const ClientStreamSettings& st, rc::VideoCodec codec) {
+    const EncoderCaps& enc = App::Get().Caps();
+    return st.tenBit && ((codec == rc::VideoCodec::HEVC && enc.hevc10 && dec.hevc10) ||
+                         (codec == rc::VideoCodec::AV1 && enc.av110 && dec.av110));
+}
+
 rc::VideoCodec ClientSession::ChooseCodec(bool forVr) const {
     const EncoderCaps& enc = App::Get().Caps();
     const ClientCaps& dec = m_caps;
-    const bool tenBit = m_settings.tenBit;
+    // Whatever the codec: 10 bits only where both sides have them for it (TenBit), 8 otherwise.
     auto ok = [&](rc::VideoCodec c) {
         switch (c) {
-            case rc::VideoCodec::H264: return enc.h264 && dec.h264 && !tenBit;
-            case rc::VideoCodec::HEVC: return enc.hevc && dec.hevc && (!tenBit || (enc.hevc10 && dec.hevc10));
-            case rc::VideoCodec::AV1: return enc.av1 && dec.av1 && (!tenBit || (enc.av110 && dec.av110));
+            case rc::VideoCodec::H264: return enc.h264 && dec.h264;
+            case rc::VideoCodec::HEVC: return enc.hevc && dec.hevc;
+            case rc::VideoCodec::AV1: return enc.av1 && dec.av1;
         }
         return false;
     };
@@ -841,7 +850,7 @@ void ClientSession::StartDesktop(const json& m) {
         scale = std::min({scale, maxW / w, maxH / h});
         DesktopStreamConfig cfg;
         cfg.codec = codec;
-        cfg.tenBit = st.tenBit && codec != rc::VideoCodec::H264;
+        cfg.tenBit = TenBit(caps, st, codec);
         cfg.width = Align(uint32_t(w * scale), 2);
         cfg.height = Align(uint32_t(h * scale), 2);
         cfg.fps = fps;
@@ -849,6 +858,7 @@ void ClientSession::StartDesktop(const json& m) {
         cfg.bitrateKbps = std::max<uint32_t>(cfg.bitrateKbps, 5000);
         // Internet paths lose packets and have no retransmissions: recover more of them locally.
         cfg.fecPercent = m_slowPath ? std::max(pc.fecPercent, 12) : pc.fecPercent;
+        cfg.fecInterleave = caps.fecInterleave;
         // Spread packets over the frame interval on Wi-Fi too: bursts are what access
         // points drop. The send runs on its own thread, so this no longer stalls the
         // capture-encode loop.
@@ -956,6 +966,14 @@ void ClientSession::StartVr() {
     dc.eyeHeight = Align(uint32_t(eyeH), 32);
     if (dc.eyeWidth * 2 > maxTotalW) dc.eyeWidth -= 32;
     if (dc.eyeHeight > maxH) dc.eyeHeight -= 32;
+    // Matching SteamVR's resolution means exactly its size: the game's picture then goes into
+    // the stream pixel for pixel. Rounded like any other size the stream was a few pixels
+    // larger or smaller, and the driver resized every frame by half a percent, which left
+    // each pixel a mix of its neighbours (3 dB below the same picture copied as it is).
+    if (match && seenW && eyeW == double(seenW) && eyeH == double(seenH)) {
+        dc.eyeWidth = seenW & ~1u;
+        dc.eyeHeight = seenH & ~1u;
+    }
     float rate = st.refreshRate;
     if (!caps.refreshRates.empty() &&
         std::find(caps.refreshRates.begin(), caps.refreshRates.end(), rate) == caps.refreshRates.end())
@@ -980,13 +998,15 @@ void ClientSession::StartVr() {
 
     VrStreamConfig cfg;
     cfg.codec = codec;
-    cfg.tenBit = st.tenBit && codec != rc::VideoCodec::H264;
+    cfg.tenBit = TenBit(caps, st, codec);
     cfg.eyeWidth = dc.eyeWidth;
     cfg.eyeHeight = dc.eyeHeight;
     cfg.fps = rate;
     cfg.bitrateKbps = uint32_t((st.vrBitrateMbps > 0 ? st.vrBitrateMbps : pc.vrBitrateMbps) * 1000);
     if (m_slowPath) cfg.bitrateKbps = std::min<uint32_t>(cfg.bitrateKbps, 60000);
     cfg.fecPercent = m_slowPath ? std::max(pc.fecPercent, 12) : pc.fecPercent;
+    cfg.fecInterleave = caps.fecInterleave;
+    cfg.slowPath = m_slowPath;
     cfg.pace = true;  // see the VR note: spread on Wi-Fi too, the send thread absorbs the wait
     cfg.adaptive = m_slowPath || (st.adaptiveBitrate && pc.adaptiveBitrate);  // see above
     if (m_slowPath) cfg.startBitrateKbps = std::min<uint32_t>(cfg.bitrateKbps, 12000);
@@ -995,7 +1015,9 @@ void ClientSession::StartVr() {
     cfg.twoPass = pc.twoPassEncoding;
     cfg.motionField = st.frameGeneration;
     if (st.gazeFoveation) {
-        cfg.foveaSize = st.eyesTracked ? Foveator::kFoveaSize : Foveator::kFixedFoveaSize;
+        cfg.foveaSize = st.eyesTracked ? Foveator::kFoveaSize
+                                        : Foveator::FixedFoveaSize(double(cfg.eyeWidth) / std::max(1u, caps.recommendedEyeWidth));
+        cfg.gaze = st.eyesTracked;
         cfg.foveatedEyeWidth = Foveator::EncodedSize(cfg.eyeWidth, cfg.foveaSize);
         cfg.foveatedEyeHeight = Foveator::EncodedSize(cfg.eyeHeight, cfg.foveaSize);
         RC_LOGI("VR stream: foveated %s, encoding %ux%u per eye", st.eyesTracked ? "where the eyes look" : "at the lens centre",

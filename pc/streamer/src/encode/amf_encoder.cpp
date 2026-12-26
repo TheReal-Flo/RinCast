@@ -1,4 +1,5 @@
 // AMD AMF encoder (runtime amfrt64.dll ships with the Radeon driver).
+#include <algorithm>
 #include <thread>
 
 #include "amf/include/components/VideoEncoderAV1.h"
@@ -65,7 +66,10 @@ class AmfEncoder final : public VideoEncoder {
         const int64_t bps = int64_t(config.bitrateKbps) * 1000;
         const int64_t vbv = Vbv(bps);
         // Optional extras: an older driver without one still encodes, just without it.
-        bool aq = config.adaptiveQuant, twoPass = config.twoPass;
+        bool aq = config.adaptiveQuant;
+        // In VR a first pass gained nothing (0.06 dB for 1.1 ms).
+        bool twoPass = config.twoPass && config.desktop;
+        const bool balanced = config.desktop || !config.fast;  // 0.2 to 0.6 dB over the speed preset
         auto optional = [&](const wchar_t* name, auto value, bool& flag) {
             if (flag && m_encoder->SetProperty(name, value) != AMF_OK) {
                 RC_LOGW("AMF: %ls not supported by this driver", name);
@@ -91,9 +95,12 @@ class AmfEncoder final : public VideoEncoder {
                 m_encoder->SetProperty(AMF_VIDEO_ENCODER_IDR_PERIOD, 0);
                 m_encoder->SetProperty(AMF_VIDEO_ENCODER_LOWLATENCY_MODE, true);
                 m_encoder->SetProperty(AMF_VIDEO_ENCODER_QUALITY_PRESET,
-                                       config.desktop ? AMF_VIDEO_ENCODER_QUALITY_PRESET_BALANCED
-                                                      : AMF_VIDEO_ENCODER_QUALITY_PRESET_SPEED);
+                                       balanced ? AMF_VIDEO_ENCODER_QUALITY_PRESET_BALANCED
+                                                : AMF_VIDEO_ENCODER_QUALITY_PRESET_SPEED);
                 m_encoder->SetProperty(AMF_VIDEO_ENCODER_ENABLE_VBAQ, aq);
+                // On by itself at this usage, and it costs quality all the time.
+                m_encoder->SetProperty(AMF_VIDEO_ENCODER_INTRA_REFRESH_NUM_MBS_PER_SLOT, int64_t(0));
+                m_encoder->SetProperty(AMF_VIDEO_ENCODER_OUTPUT_COLOR_PROFILE, int64_t(AMF_VIDEO_CONVERTER_COLOR_PROFILE_709));
                 optional(AMF_VIDEO_ENCODER_PREENCODE_ENABLE, int64_t(AMF_VIDEO_ENCODER_PREENCODE_ENABLED), twoPass);
                 m_encoder->SetProperty(AMF_VIDEO_ENCODER_OUTPUT_COLOR_PRIMARIES, AMF_COLOR_PRIMARIES_BT709);
                 m_encoder->SetProperty(AMF_VIDEO_ENCODER_OUTPUT_TRANSFER_CHARACTERISTIC,
@@ -114,17 +121,23 @@ class AmfEncoder final : public VideoEncoder {
                 m_encoder->SetProperty(AMF_VIDEO_ENCODER_HEVC_GOP_SIZE, 0);
                 m_encoder->SetProperty(AMF_VIDEO_ENCODER_HEVC_LOWLATENCY_MODE, true);
                 m_encoder->SetProperty(AMF_VIDEO_ENCODER_HEVC_QUALITY_PRESET,
-                                       config.desktop ? AMF_VIDEO_ENCODER_HEVC_QUALITY_PRESET_BALANCED
-                                                      : AMF_VIDEO_ENCODER_HEVC_QUALITY_PRESET_SPEED);
+                                       balanced ? AMF_VIDEO_ENCODER_HEVC_QUALITY_PRESET_BALANCED
+                                                : AMF_VIDEO_ENCODER_HEVC_QUALITY_PRESET_SPEED);
                 m_encoder->SetProperty(AMF_VIDEO_ENCODER_HEVC_ENABLE_VBAQ, aq);
                 optional(AMF_VIDEO_ENCODER_HEVC_PREENCODE_ENABLE, true, twoPass);
                 if (config.tenBit) {
                     m_encoder->SetProperty(AMF_VIDEO_ENCODER_HEVC_PROFILE, AMF_VIDEO_ENCODER_HEVC_PROFILE_MAIN_10);
                     m_encoder->SetProperty(AMF_VIDEO_ENCODER_HEVC_COLOR_BIT_DEPTH, AMF_COLOR_BIT_DEPTH_10);
                 }
+                // The matrix too: a 10-bit stream left it open, and Android may then take BT.2020.
+                m_encoder->SetProperty(AMF_VIDEO_ENCODER_HEVC_OUTPUT_COLOR_PROFILE, int64_t(AMF_VIDEO_CONVERTER_COLOR_PROFILE_709));
                 m_encoder->SetProperty(AMF_VIDEO_ENCODER_HEVC_OUTPUT_COLOR_PRIMARIES, AMF_COLOR_PRIMARIES_BT709);
                 m_encoder->SetProperty(AMF_VIDEO_ENCODER_HEVC_OUTPUT_TRANSFER_CHARACTERISTIC,
                                        AMF_COLOR_TRANSFER_CHARACTERISTIC_BT709);
+                // Loss recovery (InvalidateAfter): every frame is kept as a long-term reference.
+                m_ltr = !config.desktop &&
+                        m_encoder->SetProperty(AMF_VIDEO_ENCODER_HEVC_MAX_LTR_FRAMES, int64_t(kLtrFrames)) == AMF_OK &&
+                        m_encoder->SetProperty(AMF_VIDEO_ENCODER_HEVC_LTR_MODE, int64_t(AMF_VIDEO_ENCODER_HEVC_LTR_MODE_RESET_UNUSED)) == AMF_OK;
                 break;
             case rc::VideoCodec::AV1:
                 m_encoder->SetProperty(AMF_VIDEO_ENCODER_AV1_USAGE, AMF_VIDEO_ENCODER_AV1_USAGE_ULTRA_LOW_LATENCY);
@@ -152,6 +165,10 @@ class AmfEncoder final : public VideoEncoder {
                          int64_t(aq ? AMF_VIDEO_ENCODER_AV1_AQ_MODE_CAQ : AMF_VIDEO_ENCODER_AV1_AQ_MODE_NONE), aq);
                 optional(AMF_VIDEO_ENCODER_AV1_RATE_CONTROL_PREENCODE, true, twoPass);
                 if (config.tenBit) m_encoder->SetProperty(AMF_VIDEO_ENCODER_AV1_COLOR_BIT_DEPTH, AMF_COLOR_BIT_DEPTH_10);
+                m_encoder->SetProperty(AMF_VIDEO_ENCODER_AV1_OUTPUT_COLOR_PROFILE, int64_t(AMF_VIDEO_CONVERTER_COLOR_PROFILE_709));
+                m_encoder->SetProperty(AMF_VIDEO_ENCODER_AV1_OUTPUT_COLOR_PRIMARIES, int64_t(AMF_COLOR_PRIMARIES_BT709));
+                m_encoder->SetProperty(AMF_VIDEO_ENCODER_AV1_OUTPUT_TRANSFER_CHARACTERISTIC,
+                                       int64_t(AMF_COLOR_TRANSFER_CHARACTERISTIC_BT709));
                 break;
         }
         const amf::AMF_SURFACE_FORMAT fmt = config.tenBit ? amf::AMF_SURFACE_P010 : amf::AMF_SURFACE_NV12;
@@ -160,8 +177,24 @@ class AmfEncoder final : public VideoEncoder {
             RC_LOGE("AMF: encoder init failed (%d)", int(res));
             return false;
         }
-        RC_LOGI("AMF %s %ux%u @%.0f fps, %u kbps%s%s", CodecName(config.codec), config.width, config.height, config.fps,
-                config.bitrateKbps, aq ? ", AQ" : "", twoPass ? ", two-pass" : "");
+        RC_LOGI("AMF %s %ux%u @%.0f fps, %u kbps%s%s%s", CodecName(config.codec), config.width, config.height, config.fps,
+                config.bitrateKbps, aq ? ", AQ" : "", twoPass ? ", two-pass" : "",
+                m_ltr ? ", loss recovery" : "");
+        return true;
+    }
+
+    bool CanGoFaster() const override { return !m_config.desktop && !m_config.fast && m_config.codec != rc::VideoCodec::AV1; }
+
+    // The next frame refers to the newest kept frame the headset has, and to none after it.
+    bool InvalidateAfter(uint64_t timestamp) override {
+        if (!m_ltr) return false;
+        int best = -1;
+        for (int i = 0; i < kLtrFrames; i++)
+            if (m_kept[i] != kNone && m_kept[i] <= timestamp && (best < 0 || m_kept[i] > m_kept[best])) best = i;
+        if (best < 0) return false;
+        for (int i = 0; i < kLtrFrames; i++)
+            if (i != best) m_kept[i] = kNone;
+        m_recoverFrom = best;
         return true;
     }
 
@@ -187,12 +220,28 @@ class AmfEncoder final : public VideoEncoder {
                     break;
             }
         }
+        const uint64_t ts = m_frames;
+        const bool keyframe = forceKeyframe || ts == 0;
+        // Round and round, but never into the slot this very frame refers to.
+        int slot = (m_lastSlot + 1) % kLtrFrames;
+        if (slot == m_recoverFrom) slot = (slot + 1) % kLtrFrames;
+        if (m_ltr) {
+            if (!keyframe && m_recoverFrom >= 0)
+                surface->SetProperty(AMF_VIDEO_ENCODER_HEVC_FORCE_LTR_REFERENCE_BITFIELD, int64_t(1) << m_recoverFrom);
+            // Every frame: with some left unmarked, the encoder went on referring to lost ones.
+            surface->SetProperty(AMF_VIDEO_ENCODER_HEVC_MARK_CURRENT_WITH_LTR_INDEX, int64_t(slot));
+        }
+        out.timestamp = ts;
         m_frames++;
         AMF_RESULT res = m_encoder->SubmitInput(surface);
         if (res != AMF_OK && res != AMF_NEED_MORE_INPUT) {
             RC_LOGW("AMF: SubmitInput failed (%d)", int(res));
             return false;
         }
+        if (keyframe) std::fill(std::begin(m_kept), std::end(m_kept), kNone);
+        m_kept[slot] = ts;
+        m_lastSlot = slot;
+        m_recoverFrom = -1;
         // Ultra-low-latency usage produces output for each input without lookahead.
         // QueryOutput blocks for up to kQueryTimeoutMs on drivers that support it, which
         // returns the moment the frame is done; older drivers return AMF_REPEAT at once,
@@ -258,6 +307,9 @@ class AmfEncoder final : public VideoEncoder {
 
    private:
     static constexpr int kQueryTimeoutMs = 100;
+    // Four frames back: what the level the stream signals has room for.
+    static constexpr int kLtrFrames = 4;
+    static constexpr uint64_t kNone = ~0ull;
 
     // One frame of VBV (two for desktop content, for sudden full-screen changes).
     int64_t Vbv(int64_t bps) const { return int64_t(double(bps) / m_config.fps) * (m_config.desktop ? 2 : 1); }
@@ -265,6 +317,10 @@ class AmfEncoder final : public VideoEncoder {
     amf::AMFContextPtr m_context;
     amf::AMFComponentPtr m_encoder;
     uint64_t m_frames = 0;
+    bool m_ltr = false;
+    uint64_t m_kept[kLtrFrames] = {kNone, kNone, kNone, kNone};  // the frame in each long-term slot
+    int m_lastSlot = -1;
+    int m_recoverFrom = -1;                                      // the slot the next frame must refer to
 };
 
 }  // namespace

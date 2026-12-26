@@ -115,6 +115,9 @@ void Platform::RequestPermissions(const std::vector<std::string>&) {}
 void Platform::SetUsbNetwork(bool) {}
 Platform::UsbNetwork Platform::GetUsbNetwork() { return {}; }
 void Platform::Speak(const std::string&) {}
+// No permission stands between a program and its files on SteamOS: nothing to warn about or grant.
+bool Platform::ScreenshotStorageOk() { return true; }
+void Platform::OpenStorageSettings() {}
 
 HttpResult Platform::Http(const std::string& method, const std::string& url, const std::string& body,
                           const std::string& bearer, int timeoutMs) {

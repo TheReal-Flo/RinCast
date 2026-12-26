@@ -4,14 +4,113 @@ Notable changes to RinCast. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+### Picture clarity
+
+Measured with the new `clarity-bench` tool, which runs a test scene through the streamer's own
+scaling, foveation and encoder and compares what the headset's display would show with the
+scene drawn straight at the display's pixels. Update the PC and the headset together.
+
+- Fixed: with SteamVR's resolution above 100% (its automatic setting on a fast GPU), the
+  SteamVR driver averaged the game's picture down to the stream's size, which left it softer
+  than a game rendering at the stream's size to begin with (2 dB at 150%). It is now resized
+  with a Lanczos filter and comes out like that, with a little less shimmer, and sharper
+  from 225%. A picture smaller than the stream is enlarged the same way, 1.5 dB closer than
+  before.
+- Fixed: "Match SteamVR's resolution" didn't quite match. The stream's size was rounded to
+  32 pixels, a few more or fewer than SteamVR renders, so every frame was resized by half a
+  percent and each pixel became a mix of its neighbours (2.6 dB). The stream now has exactly
+  SteamVR's size and the game's picture goes into it pixel for pixel.
+- Fixed: foveated encoding blurred the very part it keeps at full detail. Its full-detail
+  square started wherever the lens centre or the gaze fell, usually between two pixels of the
+  squeezed frame, so every pixel in it was a mix of two on the PC and again on the headset
+  (up to 3 dB in the middle of the view, depending on the resolution). It now starts on whole
+  pixels. The PC's fix alone corrects it for headsets on older versions too.
+- Fixed: where the headset's decoder pads its buffers (1080 rows are decoded into 1088), the
+  picture was drawn half a pixel too small, which mixed neighbouring pixels more and more
+  towards the padded edge: desktop text got softer from the top of a 1080p screen to its
+  bottom, and a padded VR stream lost about 1.4 dB.
+- Added: a Sharpening slider for the VR picture on the headset (VR quality, 40% to begin
+  with, 0 turns it off). It works on every headset, in addition to the Quest's own.
+- Changed: "Upscaling" on the headset now works at ordinary stream sizes, not only far
+  below 100%: the picture is enlarged into a layer of about one and a half times the
+  panel's pixels, so the headset's compositor has little stretching left to do. Measured, a
+  100% stream is 1.3 dB closer to what the display could show and shimmers a fifth less.
+  It costs the headset's GPU, so it stays off by default. Its filter is Catmull-Rom on the
+  sharpened picture in place of Snapdragon Game Super Resolution, which came out further
+  from the original and shimmered more. With it on, the squeezed part of a foveated frame
+  is stretched back with the same filter.
+- Changed: a new installation streams VR at 100% of the headset's panel instead of 75%.
+  Existing installations keep their setting.
+
+For the sharpest picture, raise the resolution: a Quest 3's display shows all of a stream's
+detail in the middle of the lens only from about 150%. "Match SteamVR's resolution" streams
+what SteamVR renders anyway, and foveated encoding keeps the stream small enough.
+
+### Picture quality at the same bitrate
+
+Measured on a PC with an RTX 5070 Ti and on moving foliage, at the same frame size. Not seen on
+a headset yet. Update the PC and the headset together.
+
+- Changed: HEVC and H.264 streams from NVIDIA cards are encoded in two passes in VR, and the
+  streamer now makes the encoder use the bitrate two passes used to leave unused. Together with
+  the change below, the middle of the view is 2.3 dB closer to the original at 80 Mbps and
+  3.3 dB at 150, for under 1 ms more encoding, and a sudden change of scene makes a frame half
+  as large as before. The setting is on by default now and is turned on once for existing
+  installations. When encoding gets too slow for the refresh rate, the stream drops it by itself.
+- Changed: "Sharper center in VR" moves more bits to the middle (AV1: 1.1 dB there), and works
+  together with foveated encoding, which used to turn it off (2.5 to 4.3 dB in the middle; HEVC
+  loses 1.7 dB at the far edge).
+- Changed: a game that draws slower than the display refreshes gets up to 1.5 times the bits for
+  each frame. Before, a game at 45 fps on a 90 Hz display left half of its bitrate unused.
+- Changed: AMD cards use the balanced preset in VR (H.264, HEVC) and answer a lost HEVC frame
+  with a normal frame instead of a keyframe. Tested on an integrated AMD GPU only.
+- Changed: parity packets are spread over the whole frame, so a burst of lost packets can be
+  repaired and not only single ones, with no more data.
+- Fixed: with the streamer minimized or covered, Windows 11 made every pause between packets up
+  to 16 ms long. In a test with a simulated headset the latency went from 41 to 23 ms.
+- Fixed: OpenXR games on RinCast XR that draw into floating-point textures came out far too dark.
+  Games drawing at another size than the stream's are resized with the Lanczos filter there too.
+- Fixed: 10-bit streams had slightly wrong levels, and choosing 10 bit could change the codec.
+- Fixed: the bitrate was cut far too deep after a hiccup when the picture was plain or the game
+  slow, and never rose again on a link whose delay always wavers by 5 to 10 ms.
+- Fixed: the Quest's own sharpening went off whenever the picture was plain enough to need less
+  than 40 Mbps. It now goes by the bitrate allowed.
+- Fixed: on Intel graphics (Media Foundation encoder) the encoder was allowed a buffer eight times
+  too large, so frame sizes jumped around and the first one was twice as large as now. The buffer
+  also follows a changed bitrate, and settings the encoder refuses are in the log. Measured with
+  AMD's Media Foundation encoder, not on an Intel GPU.
+- Fixed: the macOS encoder was told that a frame lasts a microsecond, which its bitrate limits are
+  measured against. Not tried on a Mac yet.
+- Fixed: the headset's statistics showed the target bitrate in kbps, labelled "Mbps".
+
 ### Fixed
 
+- The Steam Frame's native app didn't build since screenshots were added: it now does again.
 - Passthrough hand/arm masks reserve only the required mesh capacity and update just vertices
   when topology is unchanged. Startup failures now show the failing OpenXR call in Environment
   settings and log its result, rather than silently falling back to virtual hands.
 
 ### Added
 
+- The headset app draws with Vulkan as well as OpenGL ES. It is the same app and the same
+  picture: the app's drawing code and shaders are unchanged, and on Vulkan a new layer
+  (`gfx/vk`) carries its OpenGL ES calls out, so everything the app shows works on both
+  (menus, windows, skies, hands, the video picture with sharpening, upscaling, foveation and
+  frame generation). Left to itself the app uses OpenGL ES where the headset takes it, as
+  before, and Vulkan where it doesn't or the runtime is SteamVR (the Steam Frame); "Graphics"
+  under General settings picks one, from the app's next start. If the chosen one doesn't
+  start, the other is tried, and a choice that ends the app before it has drawn for a few
+  seconds is dropped at the start after. Checked on a PC, where the app's renderers draw the same pictures
+  on both and Khronos' validation layer finds nothing wrong; not run on a headset yet.
+- The Steam Frame's native app draws with Vulkan, which is what SteamVR takes there: with
+  OpenGL ES only, as before, it had no way to hand SteamVR a picture.
+- `gfx-parity` (`headset/tests/gfx-parity`), a test that runs the headset app's renderers on
+  OpenGL ES and on Vulkan and compares their pictures.
+- RinCast XR, RinCast's own OpenXR runtime, is now part of the release: OpenXR games can run
+  without SteamVR. Choose RinCast under "OpenXR games run through" in the Streamer.
+- Oculus games: games made for the Oculus PC SDK run through a built-in bridge (RiftLift's,
+  derived from Revive) on RinCast XR or SteamVR. Games installed by Meta's PC app appear in
+  the game library. 64-bit games only.
 - Battery status in SteamVR for Quest and PICO headsets, with PICO controller
   charge in 20% steps through OpenXR. Last-reported charge remains visible while
   a connected headset sleeps. Update the APK, PC streamer and driver together.
@@ -51,6 +150,9 @@ Notable changes to RinCast. Versions follow [Semantic Versioning](https://semver
   calibrated grip/aim components; Quest retains its native Touch profiles.
 - Controllers and tracked hands appear only after receiving valid live data from the
   connected headset. Controller state is cleared on disconnect.
+- The account server logs why a request failed with an internal error. Until now a database
+  it couldn't write to (a full disk, for example) answered "Could not issue tokens" at sign-in
+  and left nothing in the log.
 
 ## 1.2.1 - 2026-11-14
 

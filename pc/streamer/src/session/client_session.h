@@ -32,6 +32,7 @@ class MicPlayer;
 struct ClientCaps {
     std::string controllerProfiles[2];
     bool h264 = true, hevc = true, hevc10 = false, av1 = false, av110 = false;
+    bool fecInterleave = false;
     uint32_t maxDecodeWidth = 4096, maxDecodeHeight = 4096;
     std::vector<float> refreshRates{72, 90};
     uint32_t recommendedEyeWidth = 1832, recommendedEyeHeight = 1920;  // 100% of the resolution: the panel (the runtime's recommended size before 1.2.0)
@@ -95,6 +96,8 @@ class ClientSession : public std::enable_shared_from_this<ClientSession> {
     void OnMonitorsChanged();
 
     rc::VideoCodec ChooseCodec(bool forVr) const;
+    // Whether a stream in this codec is 10-bit: asked for, and both sides can.
+    static bool TenBit(const ClientCaps& dec, const ClientStreamSettings& st, rc::VideoCodec codec);
     ClientCaps Caps();
     ClientStreamSettings StreamSettings();
 

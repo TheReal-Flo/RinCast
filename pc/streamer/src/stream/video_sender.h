@@ -53,8 +53,15 @@ class VideoSender {
     // Bitrate the encoder should use now (changes when adaptive).
     uint32_t TargetBitrateKbps() const { return m_targetKbps.load(); }
     void SetMaxBitrate(uint32_t kbps);
-    // Internet paths: spread each frame over time instead of sending it in one burst.
+    // Spread each frame over time instead of sending it in one burst.
     void SetPacing(bool pace) { m_pace = pace; }
+    // For frames that got more than their share of the bitrate (FrameBudget): sent that much
+    // faster, so they take no longer. Sending thread only.
+    void SetPaceScale(float scale) { m_paceScale = scale; }
+    // The path carries all of the bitrate, as far as is known.
+    bool AtMaximum() const { return m_targetKbps >= m_maxKbps; }
+    // The headset can put frames back together whose parity is interleaved (see VideoPacketizer).
+    void SetInterleave(bool on) { m_packetizer.SetInterleave(on); }
     // Adaptive only: begin below the maximum and probe upward.
     void StartAt(uint32_t kbps) {
         if (m_adaptive) m_targetKbps = std::min(kbps, m_maxKbps);
@@ -73,6 +80,7 @@ class VideoSender {
     uint32_t m_maxKbps;
     bool m_adaptive;
     bool m_pace = false;
+    float m_paceScale = 1;
     double m_lossAvg = 0;
     uint32_t m_frameIndex = 0;
 

@@ -40,7 +40,7 @@ void VideoSender::Send(const EncodedFrame& frame, const void* metadata, uint16_t
             m_lastRecoveryNs = rc::NowNs();
         }
     }
-    if (m_pace) m_packetizer.SetPacingKbps(uint32_t(m_targetKbps * 1.5));
+    if (m_pace) m_packetizer.SetPacingKbps(uint32_t(m_targetKbps * 1.5 * m_paceScale));
     m_packetizer.SendFrame(m_streamId, m_codec, flags, index, metadata, metadataSize, frame.data.data(),
                            frame.data.size());
 
@@ -128,9 +128,11 @@ void VideoSender::OnFeedback(const rc::VideoFeedbackPayload& fb) {
     if (fb.receivedKbps) m_receivedKbps = m_receivedKbps ? m_receivedKbps * 0.7 + fb.receivedKbps * 0.3 : fb.receivedKbps;
     if (m_baselineNetworkMs < 0 || fb.networkMs < m_baselineNetworkMs) m_baselineNetworkMs = fb.networkMs;
     m_baselineNetworkMs += 0.01;  // slowly forget
+    double sentKbps;
     {
         std::lock_guard lock(m_statsMutex);
         m_stats.queueMs = m_queueMs;
+        sentKbps = m_stats.mbps * 1000;
     }
     // Without frames in this report (a still desktop) there is nothing to judge by.
     const double q = measured ? m_queueMs : -1;
@@ -143,18 +145,23 @@ void VideoSender::OnFeedback(const rc::VideoFeedbackPayload& fb) {
     const bool congested = q > 10 || lossy || (!measured && (fb.framesLost > 0 || fb.networkMs > m_baselineNetworkMs + 8.0));
     const uint32_t minKbps = std::max<uint32_t>(m_maxKbps / 20, 2000);
     uint32_t target = m_targetKbps;
+    // What arrives says what the path carries only against what was sent: a game slower than the
+    // display, or a plain picture, sends less than the bitrate to begin with. Counted as if all of
+    // it had been used, or one hiccup would cut such a stream far too deep.
+    const double unused = sentKbps > 0 ? std::clamp(target / sentKbps, 1.0, 4.0) : 1.0;
+    const double carriedKbps = m_receivedKbps * unused;
     // A queue takes a moment to drain after a cut: only cut again once that had time,
     // or if the queue is still growing.
     const bool mayDecrease = now - m_lastDecreaseNs > 500'000'000LL ||
                              (now - m_lastDecreaseNs > 150'000'000LL && q > m_queueAtDecreaseMs * 1.5);
     // Already sending less than arrives: the backlog is draining, so a still high queue
     // is no reason to cut further (only new loss is).
-    const bool draining = m_receivedKbps > 0 && target <= m_receivedKbps * 0.85 && !lossy;
+    const bool draining = carriedKbps > 0 && target <= carriedKbps * 0.85 && !lossy;
     if (congested && mayDecrease && !draining) {
         double next = target * 0.85;
         // What arrives is what the path carries right now: go below it so the queue empties
         // (but at most halve per step: the arrival rate lags behind and starts out low).
-        if (queueHigh && m_receivedKbps > 0) next = std::max(target * 0.5, std::min(target * 0.7, m_receivedKbps * 0.8));
+        if (queueHigh && carriedKbps > 0) next = std::max(target * 0.5, std::min(target * 0.7, carriedKbps * 0.8));
         target = std::max(minKbps, uint32_t(next));
         m_lastDecreaseNs = now;
         m_lastIncreaseNs = now;
@@ -164,6 +171,10 @@ void VideoSender::OnFeedback(const rc::VideoFeedbackPayload& fb) {
     } else if (!congested && q < 5 && now - m_lastIncreaseNs > 500'000'000LL &&
                now - m_lastDecreaseNs > 2'000'000'000LL) {
         target = std::min(m_maxKbps, uint32_t(target * 1.05) + 500);
+        m_lastIncreaseNs = now;
+    } else if (!congested && now - m_lastIncreaseNs > 1'000'000'000LL && now - m_lastDecreaseNs > 4'000'000'000LL) {
+        // A link whose delay always wavers by 5 to 10 ms isn't full: climb there too, slower.
+        target = std::min(m_maxKbps, uint32_t(target * 1.025) + 250);
         m_lastIncreaseNs = now;
     }
     m_targetKbps = target;

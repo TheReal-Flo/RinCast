@@ -36,8 +36,35 @@ struct EncoderConfig {
     // detail that hides it. NVENC and AMF.
     bool adaptiveQuant = true;
     // A quick first pass over the frame before the real one, so rate control knows where
-    // the detail is. Costs encode time. NVENC and AMF.
+    // the detail is. Costs encode time. NVENC and AMF; in VR only NVENC with H.264 and HEVC,
+    // where it's worth it (measured: AV1 and AMF gain nothing).
     bool twoPass = false;
+    // The encoder didn't keep up: leave out whatever costs time for quality (two passes, AMF's
+    // balanced preset).
+    bool fast = false;
+    // NVENC: the preset, 1 (fastest) to 7 (best); 0 leaves the choice to the encoder.
+    int preset = 0;
+};
+
+// How a squeezed (foveated) frame is laid out, so the lens-based bit budget still knows where
+// each block is in the view. Along each axis of an eye, `size` of it is at full density from
+// `start` on and the rest at `density` (rc::VrFoveationMetadata, Foveator).
+struct FoveaLayout {
+    float size = 0;  // 0 = the frame isn't squeezed
+    float density[2] = {1, 1};
+    float start[2][2] = {};  // per eye x, y from the top
+    bool gaze = false;       // the square follows the eyes: count angles from its middle
+    bool operator==(const FoveaLayout&) const = default;
+
+    // Where a point of the squeezed eye (0..1) is in the full one.
+    float Full(float p, int eye, int axis) const {
+        if (size <= 0) return p;
+        const float a = start[eye][axis], s = density[axis];
+        p *= size + (1 - size) * s;
+        if (p < a * s) return p / s;
+        if (p < a * s + size) return a + (p - a * s);
+        return a + size + (p - a * s - size) / s;
+    }
 };
 
 struct EncodedFrame {
@@ -62,7 +89,10 @@ class VideoEncoder {
     // false if that isn't possible (the caller then forces a keyframe).
     virtual bool InvalidateAfter(uint64_t /*timestamp*/) { return false; }
     // Side-by-side VR eyes: per-eye left, right, up, down tangents of the field of view.
-    virtual void SetFoveation(const float /*fovTan*/[2][4]) {}
+    // layout: for a squeezed frame, where its blocks are in the full one.
+    virtual void SetFoveation(const float /*fovTan*/[2][4], const FoveaLayout& /*layout*/ = {}) {}
+    // Whether it spends time on quality that EncoderConfig::fast would save.
+    virtual bool CanGoFaster() const { return false; }
     const EncoderConfig& Config() const { return m_config; }
 
    protected:

@@ -1,4 +1,5 @@
-// OpenXR session management for the RinCast headset app (OpenGL ES).
+// OpenXR session management for the RinCast headset app, drawing with OpenGL ES or with Vulkan
+// (see GraphicsChoice).
 #pragma once
 
 #include <EGL/egl.h>
@@ -32,10 +33,20 @@ inline XrPosef ToXr(const Pose& p) {
     return x;
 }
 
+// Which graphics API the app draws with. Its drawing code is the same for both (OpenGL ES
+// calls, carried out on Vulkan by gfx/vk); what differs is how the OpenXR session, its
+// swapchains and the video decoder's pictures are set up.
+enum class GraphicsChoice {
+    Automatic,  // OpenGL ES where the runtime takes it, Vulkan where it doesn't or is SteamVR
+    OpenGLES,
+    Vulkan,
+};
+
 // A swapchain with one FBO (+ shared depth) per image.
 struct XrSwapchainGl {
     XrSwapchain handle = XR_NULL_HANDLE;
     int width = 0, height = 0;
+    // The images as textures: the runtime's own on OpenGL ES, its Vulkan images wrapped on Vulkan.
     std::vector<GLuint> images;
     std::vector<GLuint> fbos;
     GLuint depth = 0;
@@ -61,8 +72,11 @@ struct FrameState {
 class XrContext {
    public:
     // In two steps, so the headset's family is known before the session starts: `extensions`
-    // are turned on where the runtime has them.
-    bool Init(android_app* app, const std::vector<const char*>& extensions);
+    // are turned on where the runtime has them. graphics: what to draw with; when that one
+    // doesn't start, the other is tried. cacheDir: where Vulkan keeps its compiled pipelines.
+    bool Init(android_app* app, const std::vector<const char*>& extensions, GraphicsChoice graphics = GraphicsChoice::Automatic,
+              const std::string& cacheDir = {});
+    bool Vulkan() const { return m_vulkan; }
     // The stage first instead of the local floor; velocities from poses rather than the runtime's.
     bool StartSession(bool preferStage, bool velocitiesFromPoses);
     void Shutdown();
@@ -81,9 +95,13 @@ class XrContext {
                   bool projectionHasAlpha, const std::vector<const XrCompositionLayerBaseHeader*>& overlays,
                   bool eyeLayer = true);
 
+    // format: an OpenGL ES one (GL_SRGB8_ALPHA8); on Vulkan the runtime's nearest.
     bool CreateSwapchain(int width, int height, int64_t format, int arraySize, bool withDepth, XrSwapchainGl& out,
                          int mipCount = 1);
     void DestroySwapchain(XrSwapchainGl& sc);
+    // Asks the compositor to stretch it with a bicubic filter (XR_FB_swapchain_update_state,
+    // OpenGL ES only). False where the runtime can't.
+    bool SetCubicFilter(const XrSwapchainGl& sc);
     GLuint AcquireImage(XrSwapchainGl& sc);   // returns FBO
     void ReleaseImage(XrSwapchainGl& sc);
 
@@ -133,8 +151,26 @@ class XrContext {
 
    private:
     bool InitEgl();
-    bool CreateInstance(android_app* app, const std::vector<const char*>& extra);
+    void ShutdownEgl();
+    bool CreateInstance(android_app* app, const std::vector<const char*>& extra, bool vulkan);
+    void DestroyInstance();
     bool CreateSession(bool preferStage);
+    // Vulkan: the instance and device the runtime asks for, handed to gfx/vk.
+    bool InitVulkan();
+    void ShutdownVulkan();
+    int64_t SwapchainFormat(int64_t glFormat) const;
+    bool m_vulkan = false;
+    bool m_runtimeHasVulkan = false;
+    std::string m_cacheDir;
+#ifdef XR_USE_GRAPHICS_API_VULKAN
+    VkInstance m_vkInstance = VK_NULL_HANDLE;
+    VkPhysicalDevice m_vkPhysicalDevice = VK_NULL_HANDLE;
+    VkDevice m_vkDevice = VK_NULL_HANDLE;
+    uint32_t m_vkQueueFamily = 0;
+    std::vector<int64_t> m_swapchainFormats;
+    // Swapchain images that can also be written to without the sRGB curve (see the .cpp).
+    bool m_mutableSwapchains = false;
+#endif
     bool CreateAppSpace();
     void HandleStateChange(XrSessionState state);
 

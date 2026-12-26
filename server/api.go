@@ -160,6 +160,13 @@ func writeErr(w http.ResponseWriter, status int, code, message string) {
 	writeJSON(w, status, apiError{Error: code, Message: message})
 }
 
+// writeInternal answers 500 and logs why: the client only gets the message, and
+// without the cause in the log a full disk looks the same as any other failure.
+func writeInternal(w http.ResponseWriter, message string, err error) {
+	log.Printf("internal error: %s: %v", message, err)
+	writeErr(w, 500, "internal", message)
+}
+
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 	dec := json.NewDecoder(r.Body)
@@ -221,7 +228,7 @@ func (s *Server) authed(h http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		if err != nil {
-			writeErr(w, 500, "internal", "Could not check your session")
+			writeInternal(w, "Could not check your session", err)
 			return
 		}
 		h(w, r.WithContext(context.WithValue(r.Context(), claimsKey, claims)))
@@ -396,7 +403,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	hash, err := HashPassword(c.Password)
 	if err != nil {
-		writeErr(w, 500, "internal", "Could not hash password")
+		writeInternal(w, "Could not hash password", err)
 		return
 	}
 	u := &User{ID: randomID(), Email: email, Name: name, PasswordHash: hash, CreatedAt: time.Now().UTC()}
@@ -409,12 +416,12 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 403, "signups_full", "This server isn't accepting new accounts right now")
 			return
 		}
-		writeErr(w, 500, "internal", "Could not create account")
+		writeInternal(w, "Could not create account", err)
 		return
 	}
 	resp, err := s.issueTokens(u, validDeviceKind(c.DeviceKind), clip(c.DeviceID, 64), clip(c.DeviceName, 64))
 	if err != nil {
-		writeErr(w, 500, "internal", "Could not issue tokens")
+		writeInternal(w, "Could not issue tokens", err)
 		return
 	}
 	log.Printf("account created: %s", u.ID)
@@ -442,7 +449,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	s.loginBackoff.Reset(c.Email)
 	resp, err := s.issueTokens(u, validDeviceKind(c.DeviceKind), clip(c.DeviceID, 64), clip(c.DeviceName, 64))
 	if err != nil {
-		writeErr(w, 500, "internal", "Could not issue tokens")
+		writeInternal(w, "Could not issue tokens", err)
 		return
 	}
 	writeJSON(w, 200, resp)
@@ -474,7 +481,7 @@ func (s *Server) handleRefresh(w http.ResponseWriter, r *http.Request) {
 	}
 	resp, err := s.issueSession(u, sessionID, t.DeviceKind, t.DeviceID, t.DeviceName)
 	if err != nil {
-		writeErr(w, 500, "internal", "Could not issue tokens")
+		writeInternal(w, "Could not issue tokens", err)
 		return
 	}
 	writeJSON(w, 200, resp)
@@ -528,7 +535,7 @@ func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if u.PasswordHash, err = HashPassword(*body.NewPassword); err != nil {
-			writeErr(w, 500, "internal", "Could not hash password")
+			writeInternal(w, "Could not hash password", err)
 			return
 		}
 		// Everyone else is signed out. This session's access token goes too, but
@@ -539,7 +546,7 @@ func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 		err = s.store.UpdateUser(u)
 	}
 	if err != nil {
-		writeErr(w, 500, "internal", "Could not update account")
+		writeInternal(w, "Could not update account", err)
 		return
 	}
 	writeJSON(w, 200, u.Public())
@@ -562,7 +569,7 @@ func (s *Server) handleDeleteMe(w http.ResponseWriter, r *http.Request) {
 	}
 	pcIDs, err := s.store.DeleteUser(u)
 	if err != nil {
-		writeErr(w, 500, "internal", "Could not delete the account")
+		writeInternal(w, "Could not delete the account", err)
 		return
 	}
 	s.hub.DropSessions(u.ID)
@@ -587,7 +594,7 @@ func (s *Server) handleExportMe(w http.ResponseWriter, r *http.Request) {
 	headsets, err2 := s.store.HeadsetsForUser(id)
 	tokens, err3 := s.store.RefreshTokensForUser(id)
 	if err := errors.Join(err1, err2, err3); err != nil {
-		writeErr(w, 500, "internal", "Could not export your data")
+		writeInternal(w, "Could not export your data", err)
 		return
 	}
 	type pcExport struct {
@@ -683,7 +690,7 @@ func (s *Server) handleDeviceToken(w http.ResponseWriter, r *http.Request) {
 	}
 	resp, err := s.issueTokens(u, "headset", dc.DeviceID, dc.DeviceName)
 	if err != nil {
-		writeErr(w, 500, "internal", "Could not issue tokens")
+		writeInternal(w, "Could not issue tokens", err)
 		return
 	}
 	writeJSON(w, 200, resp)
@@ -745,7 +752,7 @@ type pcView struct {
 func (s *Server) handleListPCs(w http.ResponseWriter, r *http.Request) {
 	pcs, err := s.store.PCsForUser(claimsFrom(r).Subject)
 	if err != nil {
-		writeErr(w, 500, "internal", "Could not list PCs")
+		writeInternal(w, "Could not list PCs", err)
 		return
 	}
 	out := make([]pcView, 0, len(pcs))
@@ -800,7 +807,7 @@ func (s *Server) handleRegisterPC(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 409, "too_many_pcs", "You've linked the most PCs this server allows. Remove one first.")
 			return
 		}
-		writeErr(w, 500, "internal", "Could not register PC")
+		writeInternal(w, "Could not register PC", err)
 		return
 	}
 	s.hub.Touch(pc.ID, nil)
@@ -866,7 +873,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleListHeadsets(w http.ResponseWriter, r *http.Request) {
 	hs, err := s.store.HeadsetsForUser(claimsFrom(r).Subject)
 	if err != nil {
-		writeErr(w, 500, "internal", "Could not list headsets")
+		writeInternal(w, "Could not list headsets", err)
 		return
 	}
 	if hs == nil {

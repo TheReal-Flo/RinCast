@@ -29,10 +29,16 @@ e2e-data/
 *.pfx
 *.cer
 
-# RinCast XR is not part of the public release: it vendors Meta LibOVR and
-# Microsoft GameInput, which can't be redistributed here. See docs/BUILDING.md.
-pc/runtime-openxr/
-tools/xr-smoke/
+# What RinCast XR builds against but this repository can't carry: Meta's LibOVR and
+# Microsoft GameInput. scripts/fetch-deps.ps1 -Xr downloads them into deps/, and the
+# build makes the loader shim from Meta's (pc/runtime-openxr/cmake/patch_ovr_shim.cmake).
+pc/runtime-openxr/external/LibOVR/
+pc/runtime-openxr/external/gameinput/
+pc/runtime-openxr/external/detours/
+pc/runtime-openxr/runtime/OVR_CAPIShim.c
+# Vulkan's C++ bindings: 13 MB the runtime never includes
+pc/runtime-openxr/external/Vulkan-SDK/include/vulkan/*.hpp
+pc/runtime-openxr/external/Vulkan-SDK/include/vulkan/*.cppm
 
 # Superseded by server/deploy/apache-reverse-proxy.conf
 server/deploy/keyhelp-apache-directives.conf

@@ -5,7 +5,9 @@
 
 namespace rcs {
 
-// BT.709 limited range. Chroma is sampled at the centre of each 2x2 block
+// BT.709 limited range. The 10-bit codes sit in the upper bits of P010's 16, and their range is
+// 64..940 (chroma to 960) of 1023, not the 8-bit one stretched: scaled like 8 bits, white and grey
+// came out a few codes high, a slight magenta tint. The lower 6 bits are dropped, so round here. Chroma is sampled at the centre of each 2x2 block
 // (bilinear tap at the shared corner averages the four source pixels).
 static const char* kShader = R"(
 Texture2D src : register(t0);
@@ -25,6 +27,14 @@ float psY(V i) : SV_Target {
 float2 psUV(V i) : SV_Target {
     float3 rgb = saturate(src.Sample(samp, i.uv).rgb);
     return float2(dot(rgb, kU), dot(rgb, kV)) * (224.0 / 255.0) + 128.0 / 255.0;
+}
+float psY10(V i) : SV_Target {
+    float3 rgb = saturate(src.Sample(samp, i.uv).rgb);
+    return floor(dot(rgb, kY) * 876.0 + 64.5) * (64.0 / 65535.0);
+}
+float2 psUV10(V i) : SV_Target {
+    float3 rgb = saturate(src.Sample(samp, i.uv).rgb);
+    return floor(float2(dot(rgb, kU), dot(rgb, kV)) * 896.0 + 512.5) * (64.0 / 65535.0);
 }
 )";
 
@@ -57,8 +67,8 @@ bool ColorConverter::Init(ID3D11Device* device, UINT width, UINT height, bool te
     if (FAILED(device->CreateRenderTargetView(m_yuv.Get(), &rd, &m_rtvUV))) return false;
 
     auto vs = CompileShader(kShader, "vs", "vs_5_0");
-    auto psY = CompileShader(kShader, "psY", "ps_5_0");
-    auto psUV = CompileShader(kShader, "psUV", "ps_5_0");
+    auto psY = CompileShader(kShader, tenBit ? "psY10" : "psY", "ps_5_0");
+    auto psUV = CompileShader(kShader, tenBit ? "psUV10" : "psUV", "ps_5_0");
     if (!vs || !psY || !psUV) return false;
     device->CreateVertexShader(vs->GetBufferPointer(), vs->GetBufferSize(), nullptr, &m_vs);
     device->CreatePixelShader(psY->GetBufferPointer(), psY->GetBufferSize(), nullptr, &m_psY);

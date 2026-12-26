@@ -20,6 +20,7 @@
 #include "settings.h"
 #include "version.h"
 #include "vr/steamvr.h"
+#include "games/oculus_games.h"
 
 #ifdef _WIN32
 #pragma comment(lib, "winmm.lib")
@@ -73,6 +74,11 @@ bool App::Init() {
 
 #ifdef _WIN32
     timeBeginPeriod(1);
+    // Windows 11 ignores that while the window is minimized or covered: every pause between
+    // packets then takes up to 16 ms instead of 1, 18 ms of latency in all when measured.
+    PROCESS_POWER_THROTTLING_STATE timer{PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+                                         PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION, 0};
+    SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &timer, sizeof(timer));
 #endif
     SettingsStore::Get().Load();
     ScanScreenshots();
@@ -278,6 +284,7 @@ json App::StateJson() {
           {"openxr",
            {{"rincastAvailable", openxr::IsRinCastAvailable()}, {"rincastActive", openxr::IsRinCastActive()}, {"steamvrActive", openxr::IsSteamVrActive()},
             {"active", Narrow(openxr::ActiveRuntime())}}},
+          {"oculus", {{"available", oculus::IsAvailable()}}},
           {"audioDriver",
            {{"speaker", drv.speaker}, {"microphone", drv.microphone}, {"microphoneFeed", drv.microphoneFeed},
             {"steam", {{"speaker", steam.speaker}, {"microphone", steam.microphone && steam.microphoneFeed},

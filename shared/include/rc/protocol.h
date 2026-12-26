@@ -117,7 +117,19 @@ enum VideoFrameFlags : uint8_t {
     // VideoFeedbackPayload::lastGoodFrame the headset reported, so a decoder that is
     // waiting after a loss can resume with it.
     kVideoRecovery = 1 << 4,
+    // How the frame's packets are laid out, not what is in it (the reassembler takes it off):
+    // parity g covers fragments g, g + G, g + 2G, ... with G = VideoFecGroups(), instead of
+    // consecutive ones. Only to headsets that said `fecInterleave`.
+    kVideoFecInterleaved = 1 << 5,
 };
+
+// Set in VideoParityHeader::groupIndex when the frame is kVideoFecInterleaved: the parity may
+// arrive before any fragment.
+constexpr uint16_t kParityInterleaved = 0x8000;
+// The parity packets of a frame: one per `groupSize` fragments.
+constexpr uint32_t VideoFecGroups(uint32_t fragmentCount, uint32_t groupSize) {
+    return groupSize ? (fragmentCount + groupSize - 1) / groupSize : 0;
+}
 
 // Stream ids. VR always uses 0; desktop monitors use 1..15.
 constexpr uint8_t kVrStreamId = 0;
@@ -138,7 +150,7 @@ struct VideoFragmentHeader {
 struct VideoParityHeader {
     uint8_t streamId;
     uint8_t fecGroupSize;
-    uint16_t groupIndex;      // parity covers fragments [groupIndex*G, groupIndex*G+G)
+    uint16_t groupIndex;      // parity covers fragments [groupIndex*G, groupIndex*G+G), or see kParityInterleaved
     uint32_t frameIndex;
     uint16_t fragmentCount;
     uint16_t lastFragmentSize; // size of the final (possibly short) fragment

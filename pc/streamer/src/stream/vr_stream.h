@@ -16,6 +16,7 @@
 #include "../encode/encoder.h"
 #include "rc/platform.h"
 #include "rc/protocol.h"
+#include "frame_budget.h"
 #include "video_sender.h"
 
 namespace rcs {
@@ -32,7 +33,9 @@ struct VrStreamConfig {
     int fecPercent = 5;
     bool adaptive = true;
     uint32_t startBitrateKbps = 0;  // adaptive: where to start (0 = at bitrateKbps)
-    bool pace = false;              // internet paths: no bursts
+    bool pace = false;              // no bursts
+    bool slowPath = false;          // over the internet
+    bool fecInterleave = false;     // the headset can take interleaved parity
     bool foveated = true;
     bool adaptiveQuant = true;
     bool twoPass = false;
@@ -42,6 +45,7 @@ struct VrStreamConfig {
     uint32_t foveatedEyeWidth = 0;
     uint32_t foveatedEyeHeight = 0;
     float foveaSize = 0.45f;  // the full-detail share of each eye (Foveator)
+    bool gaze = false;        // it follows the eyes
 };
 
 class VrStream {
@@ -102,6 +106,7 @@ class VrStream {
         uint8_t flags = 0;
         double encodeMs = 0;
         bool recovery = false;
+        float budget = 1;  // FrameBudget
     };
 
     void Run();

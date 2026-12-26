@@ -298,6 +298,7 @@ class App {
     void UpdateUiLayers();
     std::map<std::string, XrSwapchainGl> m_uiLayers;
     int64_t m_statsDrawnNs = 0;
+    bool m_vrLayerSharpen = false;    // the compositor sharpens the VR picture
     bool m_vrUpscaleSetting = false;  // the setting m_vrSwapchain was made for
     bool m_vrUpscaled = false;        // m_vrSwapchain is sized for the upscaler
     bool m_vrHasFrame = false;
@@ -342,6 +343,8 @@ class App {
     uint32_t m_flowDecodedStart = 0;
     double m_flowDecodeMaxMs = 0;
     int64_t m_timingLogNs = 0;
+    // There while a graphics API picked in the settings has yet to draw for a few seconds (Init).
+    std::string m_graphicsTrialPath;
     GLuint m_vrTimer = 0;
     bool m_vrTimerChecked = false, m_vrTimerRunning = false, m_vrTimerPending = false;
     double m_latchLeadNs = 0;          // late latch -> display, averaged

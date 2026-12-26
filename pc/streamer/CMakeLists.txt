@@ -33,6 +33,7 @@ add_executable(rincast-streamer WIN32
   src/vr/face_share.cpp
   src/vr/steamvr.cpp
   src/games/game_library.cpp
+  src/games/oculus_games.cpp
   src/cloud/cloud_client.cpp
   src/resource.rc
 )

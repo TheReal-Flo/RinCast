@@ -95,7 +95,10 @@ void VrStream::PlaceFovea(const float fovTan[2][4], float start[2][2]) {
             u = (d[0] / -d[2] + t[0]) / (t[0] + t[1]);
             v = (t[2] - d[1] / -d[2]) / (t[2] + t[3]);
         }
-        const float x = std::clamp(u - F / 2, 0.f, 1.f - F), y = std::clamp(v - F / 2, 0.f, 1.f - F);
+        // On whole pixels of both the full and the squeezed frame: anywhere else the fovea is
+        // blurred twice over, here and on the headset (Foveator::SnapStart).
+        const float x = Foveator::SnapStart(std::clamp(u - F / 2, 0.f, 1.f - F), m_config.eyeWidth, m_config.foveatedEyeWidth, F);
+        const float y = Foveator::SnapStart(std::clamp(v - F / 2, 0.f, 1.f - F), m_config.eyeHeight, m_config.foveatedEyeHeight, F);
         float* s = m_foveaStart[eye];
         if (!m_foveaPlaced || std::fabs(x - s[0]) > 0.04f || std::fabs(y - s[1]) > 0.04f) {
             s[0] = x;
@@ -217,6 +220,7 @@ void VrStream::Run() {
     constexpr double kHalfRateBelowBpp = 0.03, kFullRateAboveBpp = 0.05;
     bool halfRate = false, skipNext = false;
     m_sender.SetPacing(m_config.pace);
+    m_sender.SetInterleave(m_config.fecInterleave);
     uint64_t lastFrameIndex = 0;
     LONG lastProducerPid = 0;
     int64_t lastFrameNs = 0;
@@ -460,6 +464,9 @@ void VrStream::RunEncoder() {
     uint32_t appliedKbps = 0;
     EncodedFrame out;
     std::vector<uint8_t> frameMeta;
+    FrameBudget frameBudget;
+    bool fast = false;    // the encoder didn't keep up with its quality extras
+    int slowFrames = 0;
     while (m_running) {
         EncodeJob job;
         {
@@ -473,6 +480,15 @@ void VrStream::RunEncoder() {
             m_encodeStartNs = rc::NowNs();
         }
         m_jobTaken.notify_one();
+        // Extras that don't fit into the time a frame has would slow the game down: do without.
+        slowFrames = encoder && double(m_encodeAvgNs) > 0.8e9 / m_config.fps ? slowFrames + 1 : 0;
+        if (!fast && slowFrames > 120 && encoder->CanGoFaster()) {
+            RC_LOGW("VR: encoding takes %.1f ms a frame, too long at %.0f fps; continuing with faster settings",
+                    double(m_encodeAvgNs) / 1e6, m_config.fps);
+            fast = true;
+            encoder.reset();
+            m_encodeAvgNs = 0;
+        }
         if (!encoder || encWidth != job.width || encHeight != job.height || encFormat != job.format) {
             encWidth = job.width;
             encHeight = job.height;
@@ -485,10 +501,10 @@ void VrStream::RunEncoder() {
             ec.bitrateKbps = m_sender.TargetBitrateKbps();
             ec.tenBit = m_config.tenBit;
             ec.inputFormat = encFormat;
-            // The lens-based bit budget assumes a picture that isn't squeezed.
-            ec.foveated = m_config.foveated && !job.foveated;
+            ec.foveated = m_config.foveated;
             ec.adaptiveQuant = m_config.adaptiveQuant;
             ec.twoPass = m_config.twoPass;
+            ec.fast = fast;
             encoder = CreateEncoder(device, m_bridge->VendorId(), ec);
             appliedKbps = ec.bitrateKbps;
             m_sender.RequestKeyframe();
@@ -501,12 +517,28 @@ void VrStream::RunEncoder() {
 
         // The encoder budgets bitrate / fps per frame, so half the frames need twice the rate.
         const uint32_t target = m_sender.TargetBitrateKbps();
-        const uint32_t encoderKbps = job.halfRate ? target * 2 : target;
+        // A game slower than the display leaves time, and so bits, between its frames: they go to
+        // the frames it does draw. Not where the path is the limit (the internet, or once the
+        // bitrate had to go down): there larger frames only arrive later.
+        float budget = frameBudget.Next(job.submitPcNs, m_config.fps);
+        if (job.halfRate || m_config.slowPath || !m_sender.AtMaximum()) budget = 1;
+        const uint32_t encoderKbps = job.halfRate ? target * 2 : uint32_t(target * budget);
         if (encoderKbps != appliedKbps) {
             encoder->SetBitrate(encoderKbps);
             appliedKbps = encoderKbps;
         }
-        if (m_config.foveated && !job.foveated) encoder->SetFoveation(job.fovTan);
+        if (m_config.foveated) {
+            FoveaLayout layout;
+            if (job.foveated) {
+                const float F = m_config.foveaSize;
+                layout.size = F;
+                layout.density[0] = (float(job.width) / job.srcWidth - F) / (1 - F);
+                layout.density[1] = (float(job.height) / job.srcHeight - F) / (1 - F);
+                std::memcpy(layout.start, job.foveaStart, sizeof(layout.start));
+                layout.gaze = m_config.gaze;
+            }
+            encoder->SetFoveation(job.fovTan, layout);
+        }
         const bool keyframe = m_sender.BeginFrame(*encoder);
         const int64_t encStart = rc::NowNs();
         if (!encoder->Encode(job.yuv.Get(), keyframe, out)) {
@@ -545,6 +577,7 @@ void VrStream::RunEncoder() {
         send.flags = rc::kVideoHasPose | (m_config.tenBit ? rc::kVideoHdr10 : 0);
         send.encodeMs = rc::NsToMs(encEnd - encStart);
         send.recovery = recovery;
+        send.budget = budget;
         {
             // The one before still going out (a paced send): wait, a dropped frame would break
             // the ones referencing it.
@@ -579,6 +612,7 @@ void VrStream::RunSender() {
             m_send.reset();
         }
         m_sendCv.notify_all();
+        m_sender.SetPaceScale(send.budget);
         m_sender.Send(send.frame, send.meta.data(), uint16_t(send.meta.size()), send.flags, send.encodeMs, send.recovery);
         if (!firstSent) {
             firstSent = true;
